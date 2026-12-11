@@ -211,3 +211,86 @@ export function createCrystalShardGeometry(radius = 0.18, length = 1.0, sides = 
   geo.computeVertexNormals();
   return geo;
 }
+
+/**
+ * 构建真实 3D 羽状松枝簇几何体（1 根微弯主枝 + 两侧 5 对斜展立体针叶）
+ * 写入深度缓冲后不仅让树边缘呈现原视频真实的松针分叉剪影，还能自然遮挡树背后的光带！
+ */
+export function createPineSprigGeometry() {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+
+  function addBlade(ox, oy, oz, dx, dy, dz, width, thickness) {
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ux = dx / len, uy = dy / len, uz = dz / len;
+    // 构造两个正交侧向向量，形成有立体棱面的四棱针叶
+    let sx = -uz, sy = 0, sz = ux;
+    const sLen = Math.hypot(sx, sy, sz) || 1;
+    sx = (sx / sLen) * width;
+    sz = (sz / sLen) * width;
+
+    const tx = uy * (sz / width) * thickness;
+    const ty = (uz * (sx / width) - ux * (sz / width)) * thickness;
+    const tz = -uy * (sx / width) * thickness;
+
+    const base = [ox, oy, oz];
+    const tip = [ox + dx, oy + dy, oz + dz];
+    const mid = [ox + dx * 0.32, oy + dy * 0.32, oz + dz * 0.32];
+
+    const pL = [mid[0] - sx, mid[1] - sy, mid[2] - sz];
+    const pR = [mid[0] + sx, mid[1] + sy, mid[2] + sz];
+    const pU = [mid[0] + tx, mid[1] + ty, mid[2] + tz];
+    const pD = [mid[0] - tx, mid[1] - ty, mid[2] - tz];
+
+    function tri(a, b, c, ua, ub, uc) {
+      positions.push(...a, ...b, ...c);
+      uvs.push(...ua, ...ub, ...uc);
+      const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+      const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+      let nx = aby * acz - abz * acy;
+      let ny = abz * acx - abx * acz;
+      let nz = abx * acy - aby * acx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+      normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    }
+
+    // 上半四棱面 + 下半四棱面
+    tri(base, pR, pU, [0.5, 0], [1, 0.35], [0.5, 0.35]);
+    tri(base, pU, pL, [0.5, 0], [0.5, 0.35], [0, 0.35]);
+    tri(pR, tip, pU, [1, 0.35], [0.5, 1], [0.5, 0.35]);
+    tri(pU, tip, pL, [0.5, 0.35], [0.5, 1], [0, 0.35]);
+
+    tri(base, pD, pR, [0.5, 0], [0.5, 0.35], [1, 0.35]);
+    tri(base, pL, pD, [0.5, 0], [0, 0.35], [0.5, 0.35]);
+    tri(pD, tip, pR, [0.5, 0.35], [0.5, 1], [1, 0.35]);
+    tri(pL, tip, pD, [0, 0.35], [0.5, 1], [0.5, 0.35]);
+  }
+
+  // 主中轴松针（沿 +Z 向外伸展并微垂）
+  addBlade(0, 0, 0, 0, -0.05, 0.52, 0.022, 0.016);
+
+  // 两侧 5 对羽状分叉细松针 + 仰角副针
+  const pairs = 5;
+  for (let i = 0; i < pairs; i++) {
+    const t = 0.16 + (i / (pairs - 1)) * 0.66;
+    const oz = t * 0.44;
+    const oy = -0.04 * t;
+    const nLen = (0.24 - t * 0.09);
+    const spread = 0.13 - t * 0.04;
+    addBlade(0, oy, oz, spread, 0.03, nLen, 0.014, 0.011);
+    addBlade(0, oy, oz, -spread, 0.03, nLen, 0.014, 0.011);
+    if (i % 2 === 0) {
+      addBlade(0, oy, oz, spread * 0.45, 0.085, nLen * 0.9, 0.013, 0.010);
+      addBlade(0, oy, oz, -spread * 0.45, -0.06, nLen * 0.85, 0.013, 0.010);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
+}
+

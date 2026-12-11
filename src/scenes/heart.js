@@ -12,14 +12,15 @@ export function createHeartScene(glowTex, flareTex) {
   const group = new THREE.Group();
   const rand = createRNG(6006);
 
-  group.position.set(0, TREE_METRICS.topY + 0.40, 0);
+  // 紧坐于树尖（心底微嵌于树顶，使树尖星尘自然伸入心腔下部，完全对齐 macro_tree_20.5 左图！）
+  group.position.set(0, TREE_METRICS.topY + 0.30, 0);
 
   function sampleHeart(u) {
     const s = (u - 0.5) * Math.PI * 2;
     const hx = 16 * Math.pow(Math.sin(s), 3);
     const hy = 13 * Math.cos(s) - 5 * Math.cos(2 * s) - 2 * Math.cos(3 * s) - Math.cos(4 * s);
-    const scaleX = 0.0315;
-    const scaleY = 0.0282;
+    const scaleX = 0.0325;
+    const scaleY = 0.0285;
     return new THREE.Vector3(hx * scaleX, (hy + 2.2) * scaleY, 0);
   }
 
@@ -169,17 +170,18 @@ export function createHeartScene(glowTex, flareTex) {
   rippleTube.mat.uniforms.uDraw.value = 1.0;
   group.add(rippleTube.mesh);
 
-  // 4. 柔和背景粉晕与点亮瞬间星芒
+  // 4. 柔和心芯粉白光苞（还原 macro_tree_20.5 左图心形内部下方与树尖交汇处的柔和明亮竖向光晕！）
   const centerGlowMat = new THREE.SpriteMaterial({
     map: glowTex,
-    color: 0xff9ad0,
+    color: 0xffcce6,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const centerGlow = new THREE.Sprite(centerGlowMat);
-  centerGlow.scale.set(1.85, 1.65, 1);
+  centerGlow.position.set(0, -0.05, 0);
+  centerGlow.scale.set(1.25, 1.35, 1);
   group.add(centerGlow);
 
   const igniteFlareMat = new THREE.SpriteMaterial({
@@ -230,8 +232,8 @@ export function createHeartScene(glowTex, flareTex) {
     // 心跳仅做柔和缩放与辉光呼吸（去掉外扩细丝圈，避免在静态帧出现多余外框线）
     rippleTube.mesh.visible = false;
 
-    centerGlowMat.opacity = drawProg * (0.28 + p * 0.26);
-    centerGlow.scale.set(1.85 + p * 0.55, 1.65 + p * 0.5, 1);
+    centerGlowMat.opacity = drawProg * (0.46 + p * 0.28);
+    centerGlow.scale.set(1.25 + p * 0.35, 1.35 + p * 0.38, 1);
 
     const flash = smoothstep(15.65, 15.88, t) * (1.0 - smoothstep(15.92, 16.6, t));
     igniteFlare.visible = flash > 0.01;

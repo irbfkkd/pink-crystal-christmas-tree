@@ -2,22 +2,17 @@ import { CONFIG } from '../config.js';
 import { clamp, rangeProgress } from '../timeline.js';
 
 /**
- * 右侧祝福语面板
- * - 14.95s ~ 16.15s：手写体 "Merry Christmas" 从左至右落笔显现
- * - 16.25s ~ 18.75s：三行中文祝福语逐字淡入
- * - 18.85s ~ 19.95s：英文斜体副标题逐字显现
+ * 右侧祝福语面板（100% 确定性逐帧透明度计算，无 CSS transition 延迟残影、无阴影裁切方框）
  */
 export function createWishText() {
   const titleEl = document.getElementById('wish-title');
   const bodyEl = document.getElementById('wish-body');
   const enEl = document.getElementById('wish-en');
 
-  // 标题文本
   titleEl.textContent = CONFIG.wish.title;
   titleEl.style.clipPath = 'inset(0 100% 0 0)';
   titleEl.style.opacity = '0';
 
-  // 中文祝福逐字拆分为 span
   const zhChars = [];
   bodyEl.innerHTML = '';
   CONFIG.wish.lines.forEach((line) => {
@@ -33,12 +28,9 @@ export function createWishText() {
     bodyEl.appendChild(lineEl);
   });
 
-  // 英文副标题
   enEl.textContent = CONFIG.wish.en;
   enEl.style.clipPath = 'inset(0 100% 0 0)';
   enEl.style.opacity = '0';
-
-  let lastZhShown = -1;
 
   function update(t) {
     // 1. "Merry Christmas" 手写揭晓（14.95s ~ 16.15s）
@@ -52,14 +44,12 @@ export function createWishText() {
       titleEl.style.clipPath = `inset(0 ${rightInset.toFixed(2)}% 0 0)`;
     }
 
-    // 2. 中文祝福逐字落笔（16.25s ~ 18.75s）
+    // 2. 中文祝福逐字确定性平滑显现（16.25s ~ 18.75s）
     const zhP = rangeProgress(t, 16.25, 18.75);
-    const zhShown = Math.floor(zhP * zhChars.length + 0.001);
-    if (zhShown !== lastZhShown) {
-      for (let i = 0; i < zhChars.length; i++) {
-        zhChars[i].classList.toggle('is-shown', i < zhShown);
-      }
-      lastZhShown = zhShown;
+    const cursor = zhP * (zhChars.length + 1.5);
+    for (let i = 0; i < zhChars.length; i++) {
+      const op = clamp((cursor - i) / 1.4, 0, 1);
+      zhChars[i].style.opacity = op.toFixed(3);
     }
 
     // 3. 英文斜体落笔（18.85s ~ 20.0s）

@@ -11,8 +11,8 @@ import { createRNG, easeInCubic, rangeProgress, smoothstep } from '../timeline.j
  */
 export function createPortalScene(flareTex, glowTex) {
   const group = new THREE.Group();
-  group.position.y = -0.12;
-  group.scale.set(1.18, 0.96, 1.0);
+  group.position.y = -0.02;
+  group.scale.set(1.18, 0.98, 1.0);
   const rand = createRNG(2002);
 
   // 高对比切面粉晶材质（保留深暗玫瑰面与高亮镜面反差，不过曝泛白）
@@ -49,9 +49,9 @@ export function createPortalScene(flareTex, glowTex) {
   });
 
   const thinGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xf278b6,
+    color: 0xffb2dc,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.82,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -108,8 +108,8 @@ export function createPortalScene(flareTex, glowTex) {
 
   // 原视频是 2 个主复合宽环（外大环 + 内中环，各自包含多条平行断续弧轨）
   const ringConfigs = [
-    { radius: 4.55, tube: 0.14, tiltX: 0.84, tiltY: -0.15, tiltZ: 0.08, speed: 0.34, clusters: 11, zOff: 0.45 },
-    { radius: 3.42, tube: 0.105, tiltX: 0.80, tiltY: 0.10, tiltZ: -0.06, speed: -0.46, clusters: 9, zOff: -0.25 },
+    { radius: 4.52, tube: 0.14, tiltX: 0.76, tiltY: -0.12, tiltZ: 0.06, speed: 0.34, clusters: 12, zOff: 0.15 },
+    { radius: 3.45, tube: 0.11, tiltX: 0.74, tiltY: 0.08, tiltZ: -0.05, speed: -0.46, clusters: 10, zOff: -0.08 },
   ];
 
   const ringGroups = [];
@@ -199,11 +199,11 @@ export function createPortalScene(flareTex, glowTex) {
   // 中心精致切面菱形粉钻（尺寸严格匹配 pair_0.5.png 左图的小巧比例）
   const coreGeo = createCrystalShardGeometry(0.16, 0.92, 4);
   const coreMat = new THREE.MeshStandardMaterial({
-    color: 0xf7a8d2,
-    emissive: 0x7a1c4c,
-    emissiveIntensity: 0.72,
-    roughness: 0.1,
-    metalness: 0.55,
+    color: 0xffd2ea,
+    emissive: 0xd45898,
+    emissiveIntensity: 1.05,
+    roughness: 0.08,
+    metalness: 0.45,
     flatShading: true,
     transparent: true,
     opacity: 0.98,
@@ -251,10 +251,10 @@ export function createPortalScene(flareTex, glowTex) {
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dustMat = new THREE.PointsMaterial({
     map: glowTex,
-    color: 0xffe0f0,
-    size: 0.12,
+    color: 0xfff0f8,
+    size: 0.24,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });

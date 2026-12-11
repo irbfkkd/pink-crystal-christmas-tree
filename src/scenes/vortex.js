@@ -47,14 +47,12 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       uniform float uOpacity;
       varying vec2 vUv;
 
-      // 连续三角谐波丝绸流场（100% 无缝、零像素方块伪影）
+      // 大尺度柔滑旋臂流场（消除中心生硬黑色花瓣，呈现原视频丝滑宽幅星云旋涡）
       float silkField(float ang, float depth, float t) {
-        float s1 = sin(ang * 2.0 + depth * 7.5 - t * 2.2);
-        float s2 = cos(ang * 3.0 - depth * 5.0 - t * 1.5 + s1 * 1.1);
-        float s3 = sin(ang * 5.0 + depth * 11.0 - t * 3.1 + s2 * 0.9);
-        float s4 = cos(ang * 8.0 + depth * 16.0 - t * 3.8 + s3 * 0.6);
-        float rays = pow(0.5 + 0.5 * sin(ang * 14.0 + depth * 9.0 - t * 2.6 + s2 * 1.8), 3.0);
-        return clamp(0.42 + 0.24 * s1 + 0.18 * s2 + 0.12 * s3 + 0.08 * s4 + rays * 0.28, 0.0, 1.0);
+        float s1 = sin(ang * 1.0 + depth * 5.2 - t * 2.0);
+        float s2 = cos(ang * 2.0 - depth * 4.0 - t * 1.4 + s1 * 0.9);
+        float s3 = sin(ang * 3.0 + depth * 7.5 - t * 2.4 + s2 * 0.7);
+        return clamp(0.48 + 0.26 * s1 + 0.18 * s2 + 0.12 * s3, 0.0, 1.0);
       }
 
       void main() {

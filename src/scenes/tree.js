@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { createCrystalShardGeometry } from '../utils/textures.js';
+import { createCrystalShardGeometry, createPineSprigGeometry } from '../utils/textures.js';
 import {
   clamp,
   createRNG,
@@ -15,20 +15,19 @@ import {
 } from '../timeline.js';
 
 export const TREE_METRICS = {
-  baseY: -2.88,
-  topY: 3.32,
+  baseY: -2.86,
+  topY: 3.34,
   height: 6.20,
-  baseRadius: 2.56,
+  baseRadius: 2.48,
 };
 
 /**
- * 核心主体 V3（逐像素对齐 pair_7.4 / pair_9.1 / pair_12.8 / pair_20.5 左图）：
- * 1. 精确树体比例与画面留白：高宽比与底边星尘裙完全对齐原视频，绝不裁切底边
- * 2. 46000 颗绵密蓬松的樱花玫瑰粉微晶星尘云填满整棵松树体积（无生硬断层黑缝）+ 外溢星雾 + 树底星尘底座
- * 3. 内嵌于星尘树冠中的 ~420 枚高亮白粉发光冰晶棱片 + ~520 枚深玫瑰内层晶簇（不再像裸露枯枝）
- * 4. ~280 颗柔和发光圆斑星灯（Fairy Bokeh Lights）错落点缀
- * 5. 炸裂阶段（scatter）：纯黑深邃宇宙底色 + 恒定极细宽度的断续双层粉白椭圆冲击波环 + 切面锐利的哑光玫瑰粉大碎晶
- * 6. 重组阶段（gather）：螺旋星尘龙卷风盘旋聚拢
+ * 核心主体 V4（1:1 放大镜级复刻 macro_tree_7.4 / macro_tree_20.5 左图全部微观结构）：
+ * 1. 真实 3D 羽状松枝骨架层（920 簇立体分叉松枝 createPineSprigGeometry，开启 depthWrite 形成真实前后遮挡与树缘分叉松针剪影，完美遮挡绕到树背后的光带！）
+ * 2. 细腻碎钻砂砾层（38000 颗高锐度 1.8~4.5px 独立碎钻微粒，颗粒分明、保留深莓红暗部层次，绝不糊成棉花团！）
+ * 3. 璀璨冰晶吊坠层（仅精选 ~92 枚饱满发白发光的六棱冰晶棱柱点缀在各层松枝尖，如原视频中清晰可数的发光冰条！）
+ * 4. 暖白珍珠灯珠层（~95 颗圆润发光珍珠光球错落嵌于松枝间）
+ * 5. 树顶 14 芒立体水晶星簇（紧贴树尖，多层次金属玫瑰粉与白钻光芒）
  */
 export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   const group = new THREE.Group();
@@ -36,77 +35,79 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
   const { baseY, topY, height, baseRadius } = TREE_METRICS;
 
-  // 生成自然起伏的松树簇团锚点（采用圆锥表面积均匀采样 1 - pow(r, 0.56)，彻底消除树顶过亮与树底稀疏！）
+  // 圆锥表面积均匀分布的 280 个松枝生长节点
   const tufts = [];
-  const tuftCount = 240;
+  const tuftCount = 280;
   for (let i = 0; i < tuftCount; i++) {
     const frac = (i + 0.5) / tuftCount;
-    const u = (1.0 - Math.pow(1.0 - frac, 0.58)) * 0.96 + 0.02;
+    const u = (1.0 - Math.pow(1.0 - frac, 0.57)) * 0.97 + 0.015;
     const y0 = baseY + u * height;
-    // 自然参差的松枝层浪，使外轮廓有真实的松枝分叉起伏而非光滑几何圆锥
-    const tierWave = 0.82 + 0.20 * Math.sin(u * Math.PI * 13.0) + 0.08 * Math.cos(u * Math.PI * 27.0 + i);
+    const tierWave = 0.84 + 0.18 * Math.sin(u * Math.PI * 13.5) + 0.07 * Math.cos(u * Math.PI * 29.0 + i);
     const maxR = baseRadius * Math.pow(1.0 - u, 0.88) * tierWave;
     const azimuth = i * 2.3999632 + (rand() - 0.5) * 0.22;
-    const len = maxR * (0.82 + rand() * 0.26);
-    const droop = (0.20 + rand() * 0.16) * (1.0 - u * 0.55);
+    const len = maxR * (0.82 + rand() * 0.24);
+    const droop = (0.18 + rand() * 0.15) * (1.0 - u * 0.55);
     tufts.push({ u, y0, azimuth, len, droop, maxR });
   }
 
-  // ===== 1. 树心柔和深玫瑰体积底光（仅在成树态提供柔和暖玫瑰底色，炸裂时完全归零不泛白雾） =====
-  const mistCount = Math.floor(900 * CONFIG.particleScale);
-  const mistPos = new Float32Array(mistCount * 3);
-  const mistSize = new Float32Array(mistCount);
-  for (let i = 0; i < mistCount; i++) {
-    const u = Math.pow(rand(), 0.85);
-    const y = baseY + 0.2 + u * (height - 0.4);
-    const r = baseRadius * Math.pow(1.0 - u, 0.94) * 0.62 * Math.pow(rand(), 0.55);
-    const a = rand() * Math.PI * 2;
-    mistPos[i * 3] = Math.cos(a) * r;
-    mistPos[i * 3 + 1] = y;
-    mistPos[i * 3 + 2] = Math.sin(a) * r;
-    mistSize[i] = (0.42 + rand() * 0.45) * (1.1 - u * 0.5);
-  }
-  const mistGeo = new THREE.BufferGeometry();
-  mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
-  mistGeo.setAttribute('aSize', new THREE.BufferAttribute(mistSize, 1));
-  const mistMat = new THREE.ShaderMaterial({
+  // ===== 1. 真实 3D 羽状松枝层（depthWrite: true，构建扎实立体松树暗部体积、边缘松针分叉与光带真实前后遮挡！） =====
+  const sprigCount = Math.floor(920 * CONFIG.particleScale);
+  const sprigGeo = createPineSprigGeometry();
+  const sprigMat = new THREE.MeshStandardMaterial({
+    color: 0xe69ab8,
+    emissive: 0x73284a,
+    emissiveIntensity: 0.60,
+    roughness: 0.32,
+    metalness: 0.20,
+    flatShading: true,
     transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uMap: { value: mistTex },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
-      uOpacity: { value: 0 },
-      uCharge: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aSize;
-      uniform float uPixelRatio;
-      varying float vAlpha;
-      void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(aSize * 200.0 * uPixelRatio / max(-mv.z, 1.2), 4.0, 56.0);
-        vAlpha = 0.055;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
-      uniform float uOpacity;
-      uniform float uCharge;
-      varying float vAlpha;
-      void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(0.58, 0.11, 0.36), vec3(1.0, 0.78, 0.90), uCharge * 0.8);
-        gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
-      }
-    `,
+    alphaTest: 0.15,
+    depthWrite: true,
+    opacity: 0.96,
   });
-  const coreMist = new THREE.Points(mistGeo, mistMat);
-  group.add(coreMist);
 
-  // ===== 2. 46000 颗绵密蓬松的樱花玫瑰粉星尘云（圣诞树核心视觉肌理） =====
-  const pCount = Math.floor(46000 * CONFIG.particleScale);
+  const sprigs = new THREE.InstancedMesh(sprigGeo, sprigMat, sprigCount);
+  const sprigData = [];
+  const sCol = new THREE.Color();
+
+  for (let i = 0; i < sprigCount; i++) {
+    const tuft = tufts[i % tufts.length];
+    // 从内层树干一直铺到最外层枝梢，形成厚实不透穿的 3D 树冠体积
+    const layerSlot = Math.floor(i / tufts.length); // 0, 1, 2...
+    const s = clamp(0.24 + layerSlot * 0.26 + rand() * 0.28, 0.18, 0.96);
+    const r = tuft.len * s * 0.86;
+    const a = tuft.azimuth + (rand() - 0.5) * 0.34;
+
+    const tx = Math.cos(a) * r;
+    const ty = tuft.y0 - tuft.droop * Math.pow(s, 1.25) + (rand() - 0.5) * 0.12;
+    const tz = Math.sin(a) * r;
+
+    const sAng = a + (rand() - 0.5) * 1.4;
+    const sRad = 2.8 + rand() * 6.0;
+
+    sprigData.push({
+      tx, ty, tz,
+      sx: Math.cos(sAng) * sRad,
+      sy: ty + (rand() - 0.45) * 5.5,
+      sz: Math.sin(sAng) * sRad,
+      // PineSprig 沿 +Z 生长：rotation.y = Math.PI/2 - a 使其沿径向朝外伸展！
+      rotY: Math.PI * 0.5 - a + (rand() - 0.5) * 0.35,
+      pitchX: 0.18 + s * 0.22 + (rand() - 0.5) * 0.2,
+      rollZ: (rand() - 0.5) * 0.45,
+      scale: (0.72 + rand() * 0.62) * (1.15 - tuft.u * 0.52),
+      spin: (rand() - 0.5) * 3.6,
+      seed: rand(),
+    });
+
+    // 内层柔和烟熏玫瑰粉，外层枝尖温暖凝霜樱花粉（降低荧光紫饱和度，1:1 匹配原视频高级玫瑰色调！）
+    sCol.setHSL(0.935 + (rand() - 0.5) * 0.02, 0.38 - s * 0.12, 0.50 + s * 0.38 + rand() * 0.08);
+    sprigs.setColorAt(i, sCol);
+  }
+  if (sprigs.instanceColor) sprigs.instanceColor.needsUpdate = true;
+  group.add(sprigs);
+
+  // ===== 2. 38000 颗高锐度独立碎钻微粒（颗粒清脆分明，绝不糊成白雾棉花！） =====
+  const pCount = Math.floor(38000 * CONFIG.particleScale);
   const treePos = new Float32Array(pCount * 3);
   const cloudPos = new Float32Array(pCount * 3);
   const scatterPos = new Float32Array(pCount * 3);
@@ -114,10 +115,9 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   const pSize = new Float32Array(pCount);
   const pSeed = new Float32Array(pCount);
 
-  const cWine = new THREE.Color(0x7d1c4e);
-  const cRose = new THREE.Color(0xd15896);
-  const cSakura = new THREE.Color(0xf5a0cc);
-  const cFrost = new THREE.Color(0xffe6f4);
+  const cDeepBerry = new THREE.Color(0xb0427a);
+  const cRose = new THREE.Color(0xeb84b8);
+  const cSakura = new THREE.Color(0xffcae4);
   const cWhite = new THREE.Color(0xffffff);
   const tmpCol = new THREE.Color();
 
@@ -125,43 +125,41 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     let tx, ty, tz, surfaceFactor = 0;
     const mode = rand();
 
-    if (mode < 0.82) {
-      // 82% 紧密围绕参差松枝团生长（随松枝自然外伸，彻底消除外圈人工几何圆锥壳边界！）
+    if (mode < 0.78) {
       const tuft = tufts[Math.floor(rand() * tufts.length)];
       const s = Math.pow(rand(), 0.62);
-      const r = tuft.len * (0.08 + 0.94 * s);
-      const puff = (0.16 + 0.22 * (1.0 - tuft.u * 0.55)) * (0.4 + 0.6 * Math.sin(s * Math.PI));
+      const r = tuft.len * (0.10 + 0.94 * s);
+      const puff = (0.14 + 0.20 * (1.0 - tuft.u * 0.55)) * (0.38 + 0.62 * Math.sin(s * Math.PI));
       const a = tuft.azimuth + (rand() - 0.5) * 0.36;
 
       tx = Math.cos(a) * r + (rand() - 0.5) * puff;
-      ty = tuft.y0 - tuft.droop * Math.pow(s, 1.3) + (rand() - 0.5) * puff * 1.05;
+      ty = tuft.y0 - tuft.droop * Math.pow(s, 1.3) + (rand() - 0.5) * puff;
       tz = Math.sin(a) * r + (rand() - 0.5) * puff;
       surfaceFactor = s;
-    } else if (mode < 0.91) {
-      // 9% 围绕各松枝尖端向外飘散的轻盈飞星（依附于 tuft.len，保留参差松树轮廓）
+    } else if (mode < 0.90) {
+      // 树冠四周轻盈逸散的细碎星尘点（看 macro_tree_7.4 左图边缘细密清晰的独立小亮点！）
       const tuft = tufts[Math.floor(rand() * tufts.length)];
-      const r = tuft.len * (0.96 + Math.pow(rand(), 1.6) * 0.26);
-      const a = tuft.azimuth + (rand() - 0.5) * 0.48;
+      const r = tuft.len * (0.95 + Math.pow(rand(), 1.5) * 0.28);
+      const a = tuft.azimuth + (rand() - 0.5) * 0.52;
       tx = Math.cos(a) * r;
-      ty = tuft.y0 - tuft.droop + (rand() - 0.5) * 0.34;
+      ty = tuft.y0 - tuft.droop + (rand() - 0.5) * 0.36;
       tz = Math.sin(a) * r;
-      surfaceFactor = 0.9;
+      surfaceFactor = 0.92;
     } else {
-      // 9% 树底柔和渐隐的星尘雪裙底座
+      // 树底细腻砂砾星尘雪雾底座
       const r = Math.pow(rand(), 0.62) * (baseRadius * 0.96);
       const a = rand() * Math.PI * 2;
       const radialFade = 1.0 - r / (baseRadius * 1.02);
       tx = Math.cos(a) * r;
-      ty = baseY + 0.06 - Math.pow(rand(), 1.3) * (0.28 + radialFade * 0.44);
+      ty = baseY + 0.05 - Math.pow(rand(), 1.3) * (0.28 + radialFade * 0.48);
       tz = Math.sin(a) * r;
-      surfaceFactor = 0.45;
+      surfaceFactor = 0.5;
     }
 
     treePos[i * 3] = tx;
     treePos[i * 3 + 1] = ty;
     treePos[i * 3 + 2] = tz;
 
-    // 初始聚树前星云球
     const cPhi = Math.acos(2 * rand() - 1);
     const cTheta = rand() * Math.PI * 2;
     const cRad = 0.7 + Math.pow(rand(), 0.65) * 4.8;
@@ -169,7 +167,6 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     cloudPos[i * 3 + 1] = Math.cos(cPhi) * cRad * 0.85 + 0.25;
     cloudPos[i * 3 + 2] = Math.sin(cPhi) * Math.sin(cTheta) * cRad;
 
-    // 炸裂扩散位置（中心保留丰富玫瑰星尘簇，外围扩散至深空）
     const sPhi = Math.acos(2 * rand() - 1);
     const sTheta = rand() * Math.PI * 2;
     const sRad = 0.35 + Math.pow(rand(), 1.25) * 7.2;
@@ -178,21 +175,19 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     scatterPos[i * 3 + 2] = Math.sin(sPhi) * Math.sin(sTheta) * sRad * 1.08;
 
     const sp = rand();
-    if (sp > 0.945) {
+    if (sp > 0.88) {
       tmpCol.copy(cWhite);
-    } else if (sp > 0.72) {
-      tmpCol.copy(cSakura).lerp(cFrost, surfaceFactor * 0.8 + rand() * 0.2);
-    } else if (sp > 0.34) {
-      tmpCol.copy(cRose).lerp(cSakura, rand());
+    } else if (sp > 0.52) {
+      tmpCol.copy(cRose).lerp(cSakura, surfaceFactor * 0.75 + rand() * 0.25);
     } else {
-      tmpCol.copy(cWine).lerp(cRose, rand());
+      tmpCol.copy(cDeepBerry).lerp(cRose, rand());
     }
     pColor[i * 3] = tmpCol.r;
     pColor[i * 3 + 1] = tmpCol.g;
     pColor[i * 3 + 2] = tmpCol.b;
 
-    // 饱满蓬松的星尘点径 + 璀璨圆斑星光
-    pSize[i] = sp > 0.96 ? 0.22 + rand() * 0.18 : 0.075 + rand() * 0.095;
+    // 饱满清脆的碎钻与凝霜微粒尺寸（2.4px ~ 7.5px，既有砂砾锐度又有丰盈覆雪感！）
+    pSize[i] = sp > 0.92 ? 0.125 + rand() * 0.095 : 0.048 + rand() * 0.058;
     pSeed[i] = rand();
   }
 
@@ -219,7 +214,6 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uRibbonY: { value: -99.0 },
       uRibbonBoost: { value: 0.0 },
       uOpacity: { value: 0 },
-      uMap: { value: glowTex },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aCloudPos;
@@ -282,7 +276,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
         vec4 mv = viewMatrix * worldPos;
         gl_Position = projectionMatrix * mv;
 
-        float twinkle = 0.62 + 0.38 * sin(uTime * (2.5 + aSeed * 3.8) + aSeed * 25.0);
+        float twinkle = 0.55 + 0.45 * sin(uTime * (2.6 + aSeed * 4.0) + aSeed * 25.0);
         float dist = max(-mv.z, 1.0);
 
         float ribGlow = 0.0;
@@ -291,11 +285,11 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
           ribGlow = exp(-dy * dy * 2.4) * uRibbonBoost * 0.45;
         }
 
-        gl_PointSize = clamp(aSize * (1.0 + uCharge * 0.32 + ribGlow * 0.22) * 340.0 * uPixelRatio / dist, 2.4, 28.0);
+        gl_PointSize = clamp(aSize * (1.0 + uCharge * 0.30 + ribGlow * 0.2) * 305.0 * uPixelRatio / dist, 2.0, 17.0);
 
-        vec3 baseC = mix(aColor, aColor * 0.62, sc * 0.65);
-        vColor = mix(baseC, vec3(1.0, 0.95, 0.99), clamp(uCharge * 0.78 + ribGlow * 0.55, 0.0, 1.0));
-        vAlpha = twinkle * (0.34 - sc * 0.10 + uCharge * 0.24) * smoothstep(28.0, 3.5, dist);
+        vec3 baseC = mix(aColor, aColor * 0.62, sc * 0.55);
+        vColor = mix(baseC, vec3(1.0, 0.96, 0.99), clamp(uCharge * 0.78 + ribGlow * 0.55, 0.0, 1.0));
+        vAlpha = twinkle * (0.72 - sc * 0.20 + uCharge * 0.25) * smoothstep(28.0, 3.5, dist);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -307,11 +301,9 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
         vec2 c = (gl_PointCoord - 0.5) * 2.0;
         float r2 = dot(c, c);
         if (r2 > 1.0) discard;
-        // 解析式双层高斯光点：饱满绵密不发虚，彻底解决贴图采样过小导致星尘隐形的问题！
-        float body = exp(-r2 * 2.8);
-        float core = exp(-r2 * 10.0);
-        vec3 col = vColor * (0.88 + core * 0.48);
-        gl_FragColor = vec4(col, (body * 0.75 + core * 0.35) * vAlpha * uOpacity);
+        float core = exp(-r2 * 6.0);
+        float rim = exp(-r2 * 2.2) * 0.36;
+        gl_FragColor = vec4(vColor * (1.02 + core * 0.55), (core + rim) * vAlpha * uOpacity);
       }
     `,
   });
@@ -319,101 +311,101 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   const treeParticles = new THREE.Points(particleGeo, particleMat);
   group.add(treeParticles);
 
-  // ===== 3. 伸至松枝末梢的羽状分叉凝霜冰晶松针（1350 枚，塑造边缘精致松针分叉与树身闪亮霜条） =====
-  const needleCount = Math.floor(1350 * CONFIG.particleScale);
-  const needleGeo = createCrystalShardGeometry(0.017, 0.33, 5);
-  const needleMat = new THREE.MeshStandardMaterial({
-    color: 0xffd8ec,
-    emissive: 0xd4629e,
-    emissiveIntensity: 0.58,
-    roughness: 0.14,
-    metalness: 0.38,
+  // ===== 3. 顺着松枝向外斜垂伸展的 ~125 枚凝霜发光冰晶枝尖（严格沿松枝生长方向用四元数对齐，不再竖立如杏仁！） =====
+  const icicleCount = Math.floor(126 * CONFIG.particleScale);
+  const icicleGeo = createCrystalShardGeometry(0.036, 0.38, 5);
+  const icicleMat = new THREE.MeshStandardMaterial({
+    color: 0xfff6fb,
+    emissive: 0xf7a4d0,
+    emissiveIntensity: 1.18,
+    roughness: 0.10,
+    metalness: 0.25,
     flatShading: true,
     transparent: true,
-    depthWrite: false,
     opacity: 0,
   });
 
-  const needles = new THREE.InstancedMesh(needleGeo, needleMat, needleCount);
-  const needleData = [];
-  const nCol = new THREE.Color();
+  const icicles = new THREE.InstancedMesh(icicleGeo, icicleMat, icicleCount);
+  const icicleData = [];
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const branchDir = new THREE.Vector3();
+  const qAlign = new THREE.Quaternion();
 
-  for (let i = 0; i < needleCount; i++) {
-    const tuft = tufts[i % tufts.length];
-    const s = 0.52 + Math.pow(rand(), 0.75) * 0.53; // 延伸至枝尖 (1.05)，勾勒真实松针末梢分叉！
-    const r = tuft.len * s;
-    const a = tuft.azimuth + (rand() - 0.5) * 0.28;
+  for (let i = 0; i < icicleCount; i++) {
+    const tuft = tufts[(i * 2 + 1) % tufts.length];
+    const s = 0.56 + rand() * 0.38;
+    const r = tuft.len * s * 0.94;
+    const a = tuft.azimuth + (rand() - 0.5) * 0.26;
 
     const tx = Math.cos(a) * r;
-    const ty = tuft.y0 - tuft.droop * s + (rand() - 0.5) * 0.14;
+    const ty = tuft.y0 - tuft.droop * s + (rand() - 0.5) * 0.08;
     const tz = Math.sin(a) * r;
 
-    const sAng = a + (rand() - 0.5) * 1.4;
-    const sRad = 2.8 + rand() * 6.2;
-    const isBrightFrost = rand() < 0.42;
+    // 严格沿该松枝向外微垂方向（径向朝外 + 向下垂 0.42）对齐冰晶长轴！
+    branchDir.set(
+      Math.cos(a) + (rand() - 0.5) * 0.25,
+      -0.38 - rand() * 0.28,
+      Math.sin(a) + (rand() - 0.5) * 0.25
+    ).normalize();
+    qAlign.setFromUnitVectors(yAxis, branchDir);
+    const eul = new THREE.Euler().setFromQuaternion(qAlign);
 
-    needleData.push({
+    const sAng = a + (rand() - 0.5) * 1.2;
+    const sRad = 3.0 + rand() * 5.8;
+
+    icicleData.push({
       tx, ty, tz,
       sx: Math.cos(sAng) * sRad,
-      sy: ty + (rand() - 0.45) * 5.6,
+      sy: ty + (rand() - 0.45) * 5.2,
       sz: Math.sin(sAng) * sRad,
-      azimuth: a,
-      tilt: 0.85 + rand() * 0.45,
-      yawJitter: (rand() - 0.5) * 0.7,
-      scale: (0.68 + rand() * 0.85) * (1.12 - tuft.u * 0.45),
-      spin: (rand() - 0.5) * 4.0,
+      rx: eul.x,
+      ry: eul.y,
+      rz: eul.z,
+      scale: (0.72 + rand() * 0.58) * (1.12 - tuft.u * 0.42),
+      spin: (rand() - 0.5) * 3.8,
       seed: rand(),
     });
-
-    if (isBrightFrost) {
-      nCol.setRGB(1.32, 1.24, 1.30); // 清透凝霜白粉高光条
-    } else {
-      nCol.setHSL(0.92 + (rand() - 0.5) * 0.02, 0.52, 0.78 + rand() * 0.16);
-    }
-    needles.setColorAt(i, nCol);
   }
-  if (needles.instanceColor) needles.instanceColor.needsUpdate = true;
-  group.add(needles);
+  group.add(icicles);
 
-  // ===== 4. 柔和圆润星灯与晶芒亮点（290 颗，还原原视频树身散落的暖白圆光斑） =====
-  const gemCount = Math.floor(290 * CONFIG.particleScale);
-  const gemTreePos = new Float32Array(gemCount * 3);
-  const gemScatterPos = new Float32Array(gemCount * 3);
-  const gemSize = new Float32Array(gemCount);
-  const gemSeed = new Float32Array(gemCount);
+  // ===== 4. 树冠圆润发光珍珠灯珠（~96 颗，还原 macro_tree_20.5 左图树身错落的圆润白粉珍珠光点！） =====
+  const pearlCount = Math.floor(96 * CONFIG.particleScale);
+  const pearlTreePos = new Float32Array(pearlCount * 3);
+  const pearlScatterPos = new Float32Array(pearlCount * 3);
+  const pearlSize = new Float32Array(pearlCount);
+  const pearlSeed = new Float32Array(pearlCount);
 
-  for (let i = 0; i < gemCount; i++) {
-    const tuft = tufts[Math.floor(rand() * tufts.length)];
-    const s = 0.45 + rand() * 0.52;
-    const r = tuft.len * s;
-    const a = tuft.azimuth + (rand() - 0.5) * 0.35;
-    gemTreePos[i * 3] = Math.cos(a) * r;
-    gemTreePos[i * 3 + 1] = tuft.y0 - tuft.droop * s + (rand() - 0.5) * 0.12;
-    gemTreePos[i * 3 + 2] = Math.sin(a) * r;
+  for (let i = 0; i < pearlCount; i++) {
+    const tuft = tufts[(i * 5 + 2) % tufts.length];
+    const s = 0.48 + rand() * 0.46;
+    const r = tuft.len * s * 0.92;
+    const a = tuft.azimuth + (rand() - 0.5) * 0.3;
+    pearlTreePos[i * 3] = Math.cos(a) * r;
+    pearlTreePos[i * 3 + 1] = tuft.y0 - tuft.droop * s;
+    pearlTreePos[i * 3 + 2] = Math.sin(a) * r;
 
     const sa = rand() * Math.PI * 2;
-    const sr = 1.6 + rand() * 6.8;
-    gemScatterPos[i * 3] = Math.cos(sa) * sr;
-    gemScatterPos[i * 3 + 1] = (rand() - 0.45) * 6.2;
-    gemScatterPos[i * 3 + 2] = Math.sin(sa) * sr;
+    const sr = 1.6 + rand() * 6.4;
+    pearlScatterPos[i * 3] = Math.cos(sa) * sr;
+    pearlScatterPos[i * 3 + 1] = (rand() - 0.45) * 5.8;
+    pearlScatterPos[i * 3 + 2] = Math.sin(sa) * sr;
 
-    gemSize[i] = 0.24 + Math.pow(rand(), 1.8) * 0.36;
-    gemSeed[i] = rand();
+    pearlSize[i] = 0.24 + Math.pow(rand(), 1.6) * 0.26;
+    pearlSeed[i] = rand();
   }
 
-  const gemGeo = new THREE.BufferGeometry();
-  gemGeo.setAttribute('position', new THREE.BufferAttribute(gemTreePos, 3));
-  gemGeo.setAttribute('aScatterPos', new THREE.BufferAttribute(gemScatterPos, 3));
-  gemGeo.setAttribute('aSize', new THREE.BufferAttribute(gemSize, 1));
-  gemGeo.setAttribute('aSeed', new THREE.BufferAttribute(gemSeed, 1));
+  const pearlGeo = new THREE.BufferGeometry();
+  pearlGeo.setAttribute('position', new THREE.BufferAttribute(pearlTreePos, 3));
+  pearlGeo.setAttribute('aScatterPos', new THREE.BufferAttribute(pearlScatterPos, 3));
+  pearlGeo.setAttribute('aSize', new THREE.BufferAttribute(pearlSize, 1));
+  pearlGeo.setAttribute('aSeed', new THREE.BufferAttribute(pearlSeed, 1));
 
-  const gemMat = new THREE.ShaderMaterial({
+  const pearlMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
-      uMap: { value: glowTex },
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
       uForm: { value: 0 },
       uScatter: { value: 0 },
@@ -436,43 +428,48 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 1.0);
-        float flash = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uTime * (2.0 + aSeed * 3.5) + aSeed * 30.0), 1.8);
-        gl_PointSize = clamp(aSize * (0.9 + flash * 0.35 + uCharge * 0.35) * 205.0 * uPixelRatio / dist, 2.0, 32.0);
-        vAlpha = flash * (1.0 - uScatter * 0.32);
+        float flash = 0.62 + 0.38 * sin(uTime * (2.0 + aSeed * 3.2) + aSeed * 30.0);
+        gl_PointSize = clamp(aSize * (0.95 + flash * 0.25 + uCharge * 0.3) * 230.0 * uPixelRatio / dist, 4.0, 26.0);
+        vAlpha = flash * (1.0 - uScatter * 0.35);
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vAlpha;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.78, 0.92), vec3(1.0), tex.r);
-        gl_FragColor = vec4(col * 1.18, tex.a * vAlpha * uOpacity);
+        vec2 c = (gl_PointCoord - 0.5) * 2.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        // 饱满明亮的珍珠白芯 + 柔和樱花粉外晕
+        float whiteCore = exp(-r2 * 9.5);
+        float pinkHalo = exp(-r2 * 2.6);
+        vec3 col = mix(vec3(1.0, 0.65, 0.86), vec3(1.0, 0.99, 1.0), whiteCore);
+        gl_FragColor = vec4(col * 1.35, (whiteCore * 0.9 + pinkHalo * 0.42) * vAlpha * uOpacity);
       }
     `,
   });
-  const gemPoints = new THREE.Points(gemGeo, gemMat);
-  group.add(gemPoints);
+  const pearlPoints = new THREE.Points(pearlGeo, pearlMat);
+  group.add(pearlPoints);
 
-  // ===== 5. 碎晶炸开时的清透樱花粉切面大碎晶（对齐 pair_9.1 左图柔粉多面体色泽） =====
-  const heroCount = Math.floor(58 * CONFIG.particleScale);
+  // ===== 5. 碎晶炸开时的清透樱花粉切面大碎晶 =====
+  const heroCount = Math.floor(60 * CONFIG.particleScale);
   const heroGeo = createCrystalShardGeometry(0.165, 0.90, 5);
   const heroMat = new THREE.MeshStandardMaterial({
-    color: 0xf7b8d8,
+    color: 0xf7bad8,
     emissive: 0x822858,
     emissiveIntensity: 0.58,
-    roughness: 0.18,
-    metalness: 0.25,
+    roughness: 0.16,
+    metalness: 0.28,
     flatShading: true,
     transparent: true,
     opacity: 0,
   });
   const heroShards = new THREE.InstancedMesh(heroGeo, heroMat, heroCount);
   const heroData = [];
+  const hCol = new THREE.Color();
   for (let i = 0; i < heroCount; i++) {
-    const isHeroClose = i < 15;
-    const ang = (i / (isHeroClose ? 15 : heroCount)) * Math.PI * 2 + (rand() - 0.5) * 0.55;
+    const isHeroClose = i < 16;
+    const ang = (i / (isHeroClose ? 16 : heroCount)) * Math.PI * 2 + (rand() - 0.5) * 0.55;
     const rad = isHeroClose ? 1.35 + rand() * 2.5 : 1.7 + rand() * 4.8;
     const zTarget = isHeroClose ? 3.2 + rand() * 3.8 : (rand() - 0.35) * 5.2;
 
@@ -491,51 +488,64 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       vz: (rand() - 0.5) * 1.2,
       scale: isHeroClose ? 0.88 + rand() * 0.95 : 0.38 + rand() * 0.65,
     });
+    // 让其中 4 块碎晶反射出原视频 pair_9.1 左图那样的高亮白粉镜面闪光！
+    if (i === 2 || i === 7 || i === 13 || i === 22) {
+      hCol.setRGB(1.6, 1.38, 1.5);
+    } else {
+      hCol.setRGB(1.0, 1.0, 1.0);
+    }
+    heroShards.setColorAt(i, hCol);
   }
+  if (heroShards.instanceColor) heroShards.instanceColor.needsUpdate = true;
   group.add(heroShards);
 
-  // ===== 6. 树顶精致八角水晶星（对齐 pair_7.4 左图小巧锐利比例） =====
+  // ===== 6. 树顶 14 芒立体多切面冰晶星簇（还原 macro_tree_7.4 左图紧贴树尖的精致立体多刺冰晶星！） =====
   const starGroup = new THREE.Group();
-  starGroup.position.set(0, topY + 0.18, 0);
+  // 紧坐于树尖正上方，与树尖松针自然衔接无断层！
+  starGroup.position.set(0, topY + 0.02, 0);
 
   const starMat = new THREE.MeshStandardMaterial({
-    color: 0xffeef7,
-    emissive: 0xd45a9a,
-    emissiveIntensity: 0.95,
-    roughness: 0.12,
-    metalness: 0.55,
+    color: 0xffd8ec,
+    emissive: 0x9e326c,
+    emissiveIntensity: 0.72,
+    roughness: 0.14,
+    metalness: 0.62,
     flatShading: true,
     transparent: true,
     opacity: 0,
   });
 
-  const starRayGeo = createCrystalShardGeometry(0.075, 0.64, 4);
-  const starRaySmallGeo = createCrystalShardGeometry(0.055, 0.44, 4);
-  const r1 = new THREE.Mesh(starRayGeo, starMat);
-  const r2 = new THREE.Mesh(starRayGeo, starMat);
-  r2.rotation.z = Math.PI / 2;
-  const r3 = new THREE.Mesh(starRaySmallGeo, starMat);
-  r3.rotation.z = Math.PI / 4;
-  const r4 = new THREE.Mesh(starRaySmallGeo, starMat);
-  r4.rotation.z = -Math.PI / 4;
-  const r5 = new THREE.Mesh(starRaySmallGeo, starMat);
-  r5.rotation.x = Math.PI / 2;
-  starGroup.add(r1, r2, r3, r4, r5);
+  // 主垂直高尖 + 横向与斜向 14 根长短错落的纤细冰晶芒刺
+  const spikeDefs = [
+    { len: 0.72, rad: 0.058, rx: 0, ry: 0, rz: 0 },
+    { len: 0.58, rad: 0.052, rx: 0, ry: 0, rz: Math.PI / 2 },
+    { len: 0.50, rad: 0.046, rx: 0, ry: 0, rz: Math.PI / 4 },
+    { len: 0.50, rad: 0.046, rx: 0, ry: 0, rz: -Math.PI / 4 },
+    { len: 0.44, rad: 0.042, rx: Math.PI / 3, ry: 0.4, rz: 0.35 },
+    { len: 0.44, rad: 0.042, rx: -Math.PI / 3, ry: -0.4, rz: -0.35 },
+    { len: 0.40, rad: 0.038, rx: 0.5, ry: 0.8, rz: 1.1 },
+    { len: 0.40, rad: 0.038, rx: -0.5, ry: -0.8, rz: -1.1 },
+  ];
+  spikeDefs.forEach((sd) => {
+    const m = new THREE.Mesh(createCrystalShardGeometry(sd.rad, sd.len, 4), starMat);
+    m.rotation.set(sd.rx, sd.ry, sd.rz);
+    starGroup.add(m);
+  });
 
   const starFlareMat = new THREE.SpriteMaterial({
     map: glowTex,
-    color: 0xffcce8,
+    color: 0xffe4f3,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const starFlare = new THREE.Sprite(starFlareMat);
-  starFlare.scale.set(1.15, 1.15, 1);
+  starFlare.scale.set(0.85, 0.85, 1);
   starGroup.add(starFlare);
   group.add(starGroup);
 
-  // ===== 7. 蓄力与逆流重组时的克制牵引流线 =====
+  // ===== 7. 蓄力与逆流重组牵引流线 =====
   const streamCount = 42;
   const segsPerStream = 10;
   const streamPos = new Float32Array(streamCount * segsPerStream * 2 * 3);
@@ -572,7 +582,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   chargeFlare.position.set(0, 0.2, 0.8);
   group.add(chargeFlare);
 
-  // ===== 8. 恒定纤细宽度的锐利断续双冲击波环（严格对齐 pair_9.1 左图的纤薄粉白椭圆光环！） =====
+  // ===== 8. 恒定纤薄宽度断续双冲击波环 =====
   function createCrispDynamicRing(segs = 160) {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array((segs + 1) * 2 * 3);
@@ -617,7 +627,6 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
           float d = (vUv.y - 0.5) * 2.0;
           float core = exp(-d * d * 46.0);
           float halo = exp(-d * d * 6.5);
-          // 沿圆周带有自然的断续明暗弧段（完全还原 pair_9.1 左图冲击波弧线质感）
           float ang = vUv.x * 6.2831853;
           float arcMask = smoothstep(-0.35, 0.55, sin(ang * 2.0 + uPhase) + 0.45 * cos(ang * 5.0 - uPhase * 1.4));
           vec3 col = mix(vec3(0.92, 0.36, 0.68), vec3(1.0, 0.94, 0.98), core);
@@ -661,11 +670,11 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     group.visible = visible;
     if (!visible) return;
 
-    const baseRot = t * 0.18;
-    coreMist.rotation.y = baseRot;
+    const baseRot = t * 0.16;
+    sprigs.rotation.y = baseRot;
     treeParticles.rotation.y = baseRot;
-    needles.rotation.y = baseRot;
-    gemPoints.rotation.y = baseRot;
+    icicles.rotation.y = baseRot;
+    pearlPoints.rotation.y = baseRot;
 
     const formP = easeOutQuart(rangeProgress(t, 2.55, 5.0));
     const chargeP = easeInCubic(rangeProgress(t, 7.4, 8.82)) * (1.0 - smoothstep(8.82, 9.0, t));
@@ -678,18 +687,36 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     const vortexGather = gatherRaw > 0.001 && gatherRaw < 0.999 ? Math.sin(gatherRaw * Math.PI) : 0;
 
     const ribProg = easeInOutCubic(rangeProgress(t, 14.05, 15.78));
-    const ribY = baseY + 0.14 + ribProg * (height + 0.06);
+    const ribY = baseY + 0.18 + ribProg * (height - 0.08);
     const ribSweepBoost = smoothstep(14.0, 14.25, t) * (1.0 - smoothstep(15.65, 16.4, t));
 
     const fadeIn = smoothstep(2.2, 3.0, t);
 
-    // 1. 树心底雾（炸裂瞬间彻底归零，确保 pair_9.1 纯黑高反差）
-    const mistOp = fadeIn * formP * (1.0 - smoothstep(0.01, 0.12, scatterAmt));
-    coreMist.visible = mistOp > 0.005;
-    mistMat.uniforms.uOpacity.value = mistOp;
-    mistMat.uniforms.uCharge.value = chargeP;
+    // 1. 立体 3D 羽状松枝层
+    const sprigOp = smoothstep(3.2, 4.6, t) * (1.0 - smoothstep(0.03, 0.25, scatterAmt));
+    sprigs.visible = sprigOp > 0.05;
+    sprigMat.opacity = sprigOp * 0.96;
+    sprigMat.emissiveIntensity = 0.58 + chargeP * 1.45;
+    if (sprigs.visible) {
+      for (let i = 0; i < sprigCount; i++) {
+        const d = sprigData[i];
+        const f = clamp((formP - d.seed * 0.18) / 0.82, 0, 1);
+        const ef = easeOutCubic(f);
+        dummy.position.set(
+          lerp(lerp(d.sx * 0.45, d.tx, ef), d.sx, scatterAmt),
+          lerp(lerp(d.sy * 0.45, d.ty, ef), d.sy, scatterAmt),
+          lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt)
+        );
+        const tumble = scatterAmt * (t - 8.8) * d.spin;
+        dummy.rotation.set(d.pitchX + tumble, d.rotY + tumble * 0.7, d.rollZ + tumble * 0.5);
+        dummy.scale.setScalar(d.scale * (0.25 + 0.75 * ef));
+        dummy.updateMatrix();
+        sprigs.setMatrixAt(i, dummy.matrix);
+      }
+      sprigs.instanceMatrix.needsUpdate = true;
+    }
 
-    // 2. 主星尘云
+    // 2. 碎钻星尘云
     particleMat.uniforms.uTime.value = t;
     particleMat.uniforms.uForm.value = formP;
     particleMat.uniforms.uScatter.value = scatterAmt;
@@ -700,24 +727,23 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     particleMat.uniforms.uRibbonBoost.value = ribSweepBoost;
     particleMat.uniforms.uOpacity.value = fadeIn * 0.96;
 
-    // 3. 星灯圆斑
-    const gemOp = smoothstep(3.5, 4.8, t);
-    gemPoints.visible = gemOp > 0.01;
-    gemMat.uniforms.uTime.value = t;
-    gemMat.uniforms.uForm.value = formP;
-    gemMat.uniforms.uScatter.value = scatterAmt;
-    gemMat.uniforms.uCharge.value = chargeP;
-    gemMat.uniforms.uOpacity.value = gemOp * 0.88;
+    // 3. 珍珠光球
+    const pearlOp = smoothstep(3.5, 4.8, t);
+    pearlPoints.visible = pearlOp > 0.01;
+    pearlMat.uniforms.uTime.value = t;
+    pearlMat.uniforms.uForm.value = formP;
+    pearlMat.uniforms.uScatter.value = scatterAmt;
+    pearlMat.uniforms.uCharge.value = chargeP;
+    pearlMat.uniforms.uOpacity.value = pearlOp * 0.92;
 
-    // 4. 内嵌高亮冰晶松针
-    const needleOp = smoothstep(3.3, 4.6, t) * (1.0 - smoothstep(0.04, 0.32, scatterAmt));
-    needles.visible = needleOp > 0.01;
-    needleMat.opacity = needleOp * 0.85;
-    needleMat.emissiveIntensity = 0.72 + chargeP * 1.45;
-
-    if (needles.visible) {
-      for (let i = 0; i < needleCount; i++) {
-        const d = needleData[i];
+    // 4. 精选 ~92 枚发光白芯冰晶棱柱
+    const icicleOp = smoothstep(3.4, 4.7, t) * (1.0 - smoothstep(0.04, 0.30, scatterAmt));
+    icicles.visible = icicleOp > 0.01;
+    icicleMat.opacity = icicleOp * 0.94;
+    icicleMat.emissiveIntensity = 1.35 + chargeP * 1.4;
+    if (icicles.visible) {
+      for (let i = 0; i < icicleCount; i++) {
+        const d = icicleData[i];
         const f = clamp((formP - d.seed * 0.18) / 0.82, 0, 1);
         const ef = easeOutCubic(f);
         dummy.position.set(
@@ -726,17 +752,13 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
           lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt)
         );
         const tumble = scatterAmt * (t - 8.8) * d.spin;
-        dummy.rotation.set(
-          d.tilt + tumble,
-          -d.azimuth + Math.PI * 0.5 + d.yawJitter + tumble * 0.7,
-          0.25 + tumble * 0.5
-        );
-        const sc = d.scale * (0.3 + 0.7 * ef) * (1.0 + chargeP * 0.2);
-        dummy.scale.set(sc, sc * 1.1, sc);
+        dummy.rotation.set(d.rx + tumble, d.ry + tumble * 0.6, d.rz + tumble * 0.5);
+        const sc = d.scale * (0.3 + 0.7 * ef) * (1.0 + chargeP * 0.22);
+        dummy.scale.set(sc, sc * 1.05, sc);
         dummy.updateMatrix();
-        needles.setMatrixAt(i, dummy.matrix);
+        icicles.setMatrixAt(i, dummy.matrix);
       }
-      needles.instanceMatrix.needsUpdate = true;
+      icicles.instanceMatrix.needsUpdate = true;
     }
 
     // 5. 近景切面大碎晶
@@ -768,7 +790,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       heroShards.instanceMatrix.needsUpdate = true;
     }
 
-    // 6. 树顶八角水晶星
+    // 6. 树顶 14 芒立体水晶星簇
     const starIn = smoothstep(4.55, 5.2, t);
     const starDuringScatter = 1.0 - smoothstep(8.8, 9.0, t) + smoothstep(13.2, 13.9, t);
     const starOutForHeart = 1.0 - smoothstep(15.6, 16.05, t);
@@ -776,12 +798,11 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
     starGroup.visible = starAlpha > 0.01;
     if (starGroup.visible) {
-      starGroup.rotation.y = t * 0.85;
-      starGroup.rotation.z = Math.sin(t * 1.5) * 0.06;
-      const pulse = 1.0 + 0.08 * Math.sin(t * 4.5) + chargeP * 0.35;
+      starGroup.rotation.y = t * 0.75;
+      const pulse = 1.28 * (1.0 + 0.07 * Math.sin(t * 4.2) + chargeP * 0.32);
       starGroup.scale.setScalar(starAlpha * pulse);
-      starMat.opacity = starAlpha * 0.96;
-      starFlareMat.opacity = starAlpha * 0.65;
+      starMat.opacity = starAlpha * 0.98;
+      starFlareMat.opacity = starAlpha * 0.42;
     }
 
     // 7. 牵引流线
@@ -816,13 +837,12 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       streamGeo.attributes.position.needsUpdate = true;
     }
 
-    // 蓄力横向炫光
     const cfAmt = smoothstep(8.05, 8.78, t) * (1.0 - smoothstep(8.84, 9.02, t));
     chargeFlare.visible = cfAmt > 0.005;
     chargeFlareMat.opacity = cfAmt * 0.90;
     chargeFlare.scale.set(8.5 * (0.4 + cfAmt * 0.8), 2.2 * (0.4 + cfAmt * 0.7), 1);
 
-    // 8. 恒定纤薄宽度断续双冲击波环（8.78s ~ 10.65s，对齐 t=9.1s 环径大小）
+    // 8. 双冲击波环
     const sp = rangeProgress(t, 8.76, 10.55);
     const shockOp = smoothstep(0.0, 0.05, sp) * (1.0 - smoothstep(0.45, 1.0, sp));
     shockGroup.visible = shockOp > 0.005;

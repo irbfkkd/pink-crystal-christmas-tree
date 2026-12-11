@@ -150,7 +150,7 @@ export function createSkyScene(glowTex, petalTex) {
     snowVel[i * 3] = 0.12 + (rand() - 0.4) * 0.42; // 轻微随风斜飘
     snowVel[i * 3 + 1] = 0.42 + rand() * 0.82;
     snowVel[i * 3 + 2] = rand() * Math.PI * 2;
-    snowSize[i] = 0.065 + Math.pow(rand(), 2.4) * 0.18;
+    snowSize[i] = 0.11 + Math.pow(rand(), 2.0) * 0.24;
   }
 
   const snowGeo = new THREE.BufferGeometry();
@@ -174,18 +174,21 @@ export function createSkyScene(glowTex, petalTex) {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 1.2);
-        gl_PointSize = clamp(aSize * 200.0 * uPixelRatio / dist, 1.5, 18.0);
-        vAlpha = smoothstep(22.0, 4.0, dist) * smoothstep(0.8, 2.8, dist);
+        gl_PointSize = clamp(aSize * 255.0 * uPixelRatio / dist, 2.5, 22.0);
+        vAlpha = smoothstep(22.0, 3.5, dist) * smoothstep(0.8, 2.5, dist);
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vAlpha;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.82, 0.93), vec3(1.0), tex.r);
-        gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
+        vec2 c = (gl_PointCoord - 0.5) * 2.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        // 清透圆润的雪花光点（对齐 macro_tree_7.4 / 20.5 左图夜空中清晰可见的明亮圆雪点！）
+        float body = exp(-r2 * 4.5);
+        vec3 col = mix(vec3(1.0, 0.84, 0.94), vec3(1.0), body);
+        gl_FragColor = vec4(col, body * vAlpha * uOpacity);
       }
     `,
   });
@@ -250,7 +253,7 @@ export function createSkyScene(glowTex, petalTex) {
     auroraMat.uniforms.uTime.value = t;
     starMat.uniforms.uTime.value = t;
 
-    snowMat.uniforms.uOpacity.value = t < 2.3 ? 0.32 : 0.78;
+    snowMat.uniforms.uOpacity.value = t < 2.3 ? 0.35 : 0.90;
     bokehMat.uniforms.uOpacity.value = t < 2.8 ? 0.18 : 0.46;
 
     const sArr = snowGeo.attributes.position.array;
