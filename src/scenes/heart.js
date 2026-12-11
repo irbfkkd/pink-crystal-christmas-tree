@@ -12,15 +12,15 @@ export function createHeartScene(glowTex, flareTex) {
   const group = new THREE.Group();
   const rand = createRNG(6006);
 
-  group.position.set(0, TREE_METRICS.topY + 0.54, 0);
+  group.position.set(0, TREE_METRICS.topY + 0.40, 0);
 
-  // 参数心形函数：u=0 与 u=1 位于底部尖端，u=0.5 位于顶部心凹
   function sampleHeart(u) {
     const s = (u - 0.5) * Math.PI * 2;
     const hx = 16 * Math.pow(Math.sin(s), 3);
     const hy = 13 * Math.cos(s) - 5 * Math.cos(2 * s) - 2 * Math.cos(3 * s) - Math.cos(4 * s);
-    const scale = 0.0305;
-    return new THREE.Vector3(hx * scale, (hy + 2.2) * scale, 0);
+    const scaleX = 0.0315;
+    const scaleY = 0.0282;
+    return new THREE.Vector3(hx * scaleX, (hy + 2.2) * scaleY, 0);
   }
 
   const curvePts = [];
@@ -69,8 +69,8 @@ export function createHeartScene(glowTex, flareTex) {
     return { mesh: new THREE.Mesh(geo, mat), mat };
   }
 
-  const coreTube = createHeartTube(0.020, 0xfff5fb, 0.96);
-  const haloTube = createHeartTube(0.052, 0xff8ec8, 0.48);
+  const coreTube = createHeartTube(0.030, 0xfff8fc, 1.0);
+  const haloTube = createHeartTube(0.076, 0xff9ad0, 0.58);
   group.add(coreTube.mesh, haloTube.mesh);
 
   // 2. 1600 颗编织星尘心冠粒子（紧贴轮廓闪烁 + 内部薄纱微尘）
@@ -157,8 +157,8 @@ export function createHeartScene(glowTex, flareTex) {
       void main() {
         if (vAlpha < 0.01) discard;
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.76, 0.92), vec3(1.0, 0.98, 1.0), tex.r);
-        gl_FragColor = vec4(col * 1.38, tex.a * vAlpha * uOpacity * 0.95);
+        vec3 col = mix(vec3(1.0, 0.80, 0.94), vec3(1.0, 0.99, 1.0), tex.r);
+        gl_FragColor = vec4(col * 1.65, tex.a * vAlpha * uOpacity);
       }
     `,
   });
@@ -227,14 +227,8 @@ export function createHeartScene(glowTex, flareTex) {
     pMat.uniforms.uOpacity.value = 0.95;
     pMat.uniforms.uPulse.value = p;
 
-    // 每次心跳向外荡开一圈渐隐的心形微光涟漪
-    const rippleP = clamp((phase - 0.10) / 0.68, 0, 1);
-    rippleTube.mesh.visible = beatWeight > 0.02 && rippleP > 0 && rippleP < 1;
-    if (rippleTube.mesh.visible) {
-      const rs = 1.0 + easeOutCubic(rippleP) * 0.42;
-      rippleTube.mesh.scale.setScalar(rs);
-      rippleTube.mat.uniforms.uOpacity.value = beatWeight * (1.0 - rippleP) * smoothstep(0.0, 0.12, rippleP) * 0.75;
-    }
+    // 心跳仅做柔和缩放与辉光呼吸（去掉外扩细丝圈，避免在静态帧出现多余外框线）
+    rippleTube.mesh.visible = false;
 
     centerGlowMat.opacity = drawProg * (0.28 + p * 0.26);
     centerGlow.scale.set(1.85 + p * 0.55, 1.65 + p * 0.5, 1);

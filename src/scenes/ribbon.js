@@ -14,18 +14,18 @@ export function createRibbonScene(glowTex, flareTex) {
   const rand = createRNG(5005);
 
   const { baseY, height, baseRadius } = TREE_METRICS;
-  const turns = 3.55;
+  // 2.65 圈从树底左下侧横掠而起，至树顶自然汇入心冠（1:1 对齐 pair_20.5 左图光带轨迹）
+  const turns = 2.65;
   const curvePts = [];
   const segCount = 260;
 
   for (let i = 0; i <= segCount; i++) {
     const u = i / segCount;
-    const y = baseY + 0.14 + u * (height + 0.08);
-    // 贴合松枝轮廓并带轻微呼吸起伏，使部分外伸松针自然半遮挡光带
-    const undulate = 0.93 + 0.08 * Math.sin(u * Math.PI * 22.0);
-    const baseR = baseRadius * Math.pow(1.0 - u, 0.95) * undulate + 0.03;
-    const r = baseR * (1.0 - Math.pow(u, 7.5) * 0.88);
-    const angle = u * Math.PI * 2 * turns - 1.15;
+    const y = baseY + 0.18 + u * (height - 0.08);
+    const undulate = 0.92 + 0.07 * Math.sin(u * Math.PI * 18.0);
+    const baseR = baseRadius * Math.pow(1.0 - u, 0.88) * undulate;
+    const r = baseR * (1.0 - Math.pow(u, 6.5) * 0.86);
+    const angle = u * Math.PI * 2 * turns - 3.15;
     curvePts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
   }
 
@@ -134,8 +134,8 @@ export function createRibbonScene(glowTex, flareTex) {
     `,
   });
 
-  const strip1 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.22, 0.25), silkMat);
-  const strip2 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.22, 0.25 + Math.PI * 0.5), silkMat);
+  const strip1 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.16, 0.25), silkMat);
+  const strip2 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.16, 0.25 + Math.PI * 0.5), silkMat);
   group.add(strip1, strip2);
 
   // ===== 2. 高密度星河细沙尾迹粒子（4200 颗，带微垂星尘流苏感） =====

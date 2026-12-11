@@ -63,22 +63,21 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
 
         float f1 = silkField(ang, depth, uTime);
         float f2 = silkField(ang + 1.2, depth * 1.35, uTime * 1.15);
-        float silk = smoothstep(0.32, 0.92, f1 * 0.65 + f2 * 0.42);
+        float silk = smoothstep(0.18, 0.88, f1 * 0.62 + f2 * 0.45);
 
-        // 左右两侧各有明亮粉紫星云羽翼（与 f_03.png 构图一致）
-        float wing = 0.55 + 0.45 * pow(abs(cos(ang)), 1.6);
+        // 左右两侧横向舒展的粉紫星云流波，铺满外圈不留死黑断块
+        float wing = 0.45 + 0.55 * pow(abs(cos(ang)), 1.2);
+        float contourBands = 0.68 + 0.32 * sin(silk * 16.0);
 
-        vec3 colDark = vec3(0.015, 0.002, 0.016);
-        vec3 colMagenta = vec3(0.26, 0.032, 0.155);
+        vec3 colDark = vec3(0.025, 0.004, 0.022);
+        vec3 colMagenta = vec3(0.30, 0.042, 0.180);
         vec3 colRose = vec3(0.62, 0.18, 0.42);
-        vec3 colHighlight = vec3(0.95, 0.62, 0.82);
 
-        vec3 col = mix(colDark, colMagenta, silk);
-        col = mix(col, colRose, pow(silk, 2.0) * wing);
-        col += colHighlight * pow(silk, 4.5) * 0.38;
+        vec3 col = mix(colDark, colMagenta, silk * contourBands);
+        col = mix(col, colRose, pow(silk, 1.9) * wing * contourBands);
 
-        float edge = smoothstep(0.0, 0.25, depth) * smoothstep(1.0, 0.58, depth);
-        gl_FragColor = vec4(col, silk * edge * uOpacity * 0.72);
+        float edge = smoothstep(0.0, 0.20, depth) * smoothstep(0.98, 0.42, depth);
+        gl_FragColor = vec4(col, (0.25 + 0.75 * silk) * edge * uOpacity * 0.85);
       }
     `,
   });
@@ -216,12 +215,12 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       uniform float uOpacity;
       varying vec2 vUv;
       void main() {
-        // 横截面柔和双层高斯光晕：核心亮白，外缘樱花粉雾化
+        // 纤细锐利的半透明波浪光丝（严格对齐 pair_2.1.png 左图细腻波浪圈）
         float d = (vUv.y - 0.5) * 2.0;
-        float core = exp(-d * d * 18.0);
-        float halo = exp(-d * d * 3.2);
-        vec3 col = mix(vec3(0.95, 0.52, 0.78), vec3(1.0, 0.96, 0.99), core);
-        float alpha = (core * 0.85 + halo * 0.42) * uOpacity;
+        float core = exp(-d * d * 42.0);
+        float halo = exp(-d * d * 5.5);
+        vec3 col = mix(vec3(0.92, 0.45, 0.72), vec3(1.0, 0.94, 0.98), core);
+        float alpha = (core * 0.72 + halo * 0.24) * uOpacity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -229,25 +228,25 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   const waveTube = new THREE.Mesh(waveRibbonGeo, waveTubeMat);
   group.add(waveTube);
 
-  // ===== 6. 3D Fresnel 冰晶礼盒（左下角） =====
+  // ===== 6. 3D 高对比切面粉晶礼盒（左下角，深莓粉盒身 + 亮白棱边丝带） =====
   const giftGroup = new THREE.Group();
-  const boxMat = createCrystalMaterial({
-    deepColor: 0x6b1444,
-    midColor: 0xe672ad,
-    rimColor: 0xffd9ee,
-    opacity: 0.92,
-    fresnelPower: 2.0,
-    fresnelStrength: 1.35,
-    specularStrength: 1.5,
+  const boxMat = new THREE.MeshStandardMaterial({
+    color: 0xd968a2,
+    emissive: 0x5c183c,
+    emissiveIntensity: 0.62,
+    roughness: 0.20,
+    metalness: 0.35,
+    transparent: true,
+    opacity: 0.95,
   });
-  const ribMat = createCrystalMaterial({
-    deepColor: 0xb86892,
-    midColor: 0xfff0f7,
-    rimColor: 0xffffff,
-    opacity: 0.96,
-    fresnelPower: 1.7,
-    fresnelStrength: 1.4,
-    specularStrength: 1.9,
+  const ribMat = new THREE.MeshStandardMaterial({
+    color: 0xffeef7,
+    emissive: 0x9e547c,
+    emissiveIntensity: 0.42,
+    roughness: 0.15,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.98,
   });
 
   const boxBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.68), boxMat);
@@ -378,9 +377,9 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
     const waveOp = smoothstep(0.0, 0.14, wp) * (1.0 - smoothstep(0.52, 1.0, wp));
     waveTube.visible = waveOp > 0.005;
     if (waveTube.visible) {
-      const rBase = 0.5 + easeOutCubic(wp) * 4.9;
-      const zPos = -0.8 + wp * 2.4;
-      const halfWidth = 0.22 + wp * 0.14;
+      const rBase = 0.45 + easeOutCubic(wp) * 3.85;
+      const zPos = -0.8 + wp * 2.2;
+      const halfWidth = 0.13 + wp * 0.08;
       const rArr = waveRibbonGeo.attributes.position.array;
       for (let i = 0; i <= waveSegs; i++) {
         const a = (i / waveSegs) * Math.PI * 2;
@@ -410,22 +409,22 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
     giftGroup.visible = giftAlpha > 0.005;
 
     if (giftGroup.visible) {
-      const gx = lerp(-1.2, -1.72, giftIn);
-      const gy = lerp(-4.2, -2.55, giftIn) + Math.sin(t * 2.2) * 0.05;
-      const gz = lerp(3.5, 1.65, giftIn);
+      const gx = lerp(-1.2, -1.55, giftIn);
+      const gy = lerp(-3.8, -2.35, giftIn) + Math.sin(t * 2.2) * 0.04;
+      const gz = lerp(3.2, 1.5, giftIn);
       giftGroup.position.set(gx, gy, gz);
 
       const shrink = 1.0 - easeInOutCubic(giftDissolve) * 0.85;
-      giftGroup.scale.setScalar(lerp(0.55, 0.92, giftIn) * shrink);
-      giftGroup.rotation.set(0.26, -0.45 + Math.sin(t * 0.9) * 0.16 + giftDissolve * 1.6, 0.06);
+      giftGroup.scale.setScalar(lerp(0.45, 0.72, giftIn) * shrink);
+      giftGroup.rotation.set(0.28, -0.48 + Math.sin(t * 0.9) * 0.14 + giftDissolve * 1.6, 0.06);
 
       const openP = easeOutCubic(rangeProgress(t, 2.35, 3.25));
-      lidPivot.rotation.x = -openP * 1.15;
-      lidPivot.position.y = 0.28 + openP * 0.18;
+      lidPivot.rotation.x = -openP * 1.12;
+      lidPivot.position.y = 0.28 + openP * 0.16;
 
-      innerGlowMat.opacity = openP * giftAlpha * 0.85;
-      boxMat.uniforms.uOpacity.value = giftAlpha * 0.92;
-      ribMat.uniforms.uOpacity.value = giftAlpha * 0.96;
+      innerGlowMat.opacity = openP * giftAlpha * 0.65;
+      boxMat.opacity = giftAlpha * 0.95;
+      ribMat.opacity = giftAlpha * 0.98;
     }
 
     // 7. 礼盒星尘流

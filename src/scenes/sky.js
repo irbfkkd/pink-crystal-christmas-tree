@@ -63,29 +63,18 @@ export function createSkyScene(glowTex, petalTex) {
       void main() {
         vec2 uv = vUv;
 
-        // 画面左上与右上柔和起伏的暗紫极光帷幕（避开正中树冠，突出主体对比）
-        float wave1 = 0.68 + 0.07 * sin(uv.x * 4.5 + uTime * 0.16) + 0.035 * cos(uv.x * 9.0 - uTime * 0.11);
-        float band1 = exp(-pow((uv.y - wave1) * 5.6, 2.0));
+        // 精确还原原视频左中上方（代码面板下方）与右上方那条弧形暗紫红极光带
+        float curve = 0.60 + 0.08 * sin(uv.x * 5.2 - 1.2 + uTime * 0.12) + 0.03 * cos(uv.x * 11.0 - uTime * 0.08);
+        float ribbonBand = exp(-pow((uv.y - curve) * 8.5, 2.0));
+        // 左侧（uv.x 0.05..0.38）与右侧（0.65..0.95）明显，中间树后自然收暗
+        float sideMask = smoothstep(0.48, 0.22, uv.x) * 0.95 + smoothstep(0.56, 0.82, uv.x) * 0.55;
 
-        float wave2 = 0.56 + 0.06 * cos(uv.x * 3.4 - uTime * 0.13);
-        float band2 = exp(-pow((uv.y - wave2) * 5.0, 2.0));
+        float n = fbm(vec2(uv.x * 3.8 + uTime * 0.03, uv.y * 3.2 - uTime * 0.02));
+        vec3 colDeep = vec3(0.001, 0.0002, 0.0022);
+        vec3 colAurora = mix(vec3(0.045, 0.004, 0.034), vec3(0.095, 0.010, 0.058), n);
 
-        float n = fbm(vec2(uv.x * 3.4 + uTime * 0.04, uv.y * 2.8 - uTime * 0.025));
-        float n2 = fbm(vec2(uv.x * 6.0 - uTime * 0.035, uv.y * 4.2));
-        // 纵向极光丝帘纹理
-        float curtain = 0.65 + 0.35 * sin(uv.x * 26.0 + n * 5.0 + uTime * 0.2);
-
-        vec3 colDeep = vec3(0.0015, 0.0003, 0.003);
-        vec3 colPurple = vec3(0.036, 0.0045, 0.030);
-        vec3 colMagenta = vec3(0.075, 0.009, 0.048);
-
-        float aurora = (band1 * n * 0.95 + band2 * n2 * 0.48) * curtain;
-        float horizonFade = smoothstep(0.32, 0.58, uv.y) * smoothstep(0.99, 0.74, uv.y);
-        vec3 col = colDeep + mix(colPurple, colMagenta, n) * aurora * horizonFade * 0.88 * uIntensity;
-
-        // 树底柔和星尘地面微光
-        float groundGlow = exp(-pow((uv.x - 0.5) * 3.2, 2.0)) * exp(-pow((uv.y - 0.17) * 7.0, 2.0));
-        col += vec3(0.032, 0.004, 0.022) * groundGlow * 0.75;
+        float horizonFade = smoothstep(0.36, 0.52, uv.y) * smoothstep(0.96, 0.74, uv.y);
+        vec3 col = colDeep + colAurora * ribbonBand * sideMask * horizonFade * uIntensity;
 
         gl_FragColor = vec4(col, 1.0);
       }
