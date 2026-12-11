@@ -3,14 +3,18 @@ import { CONFIG } from '../config.js';
 import { createRNG } from '../timeline.js';
 
 /**
- * 背景层：深紫夜空 + 暗紫极光云带 + 闪烁星空 + 持续飘雪与景深花瓣
+ * 背景与空间氛围层：
+ * 1. 深紫黑天幕 + 丝绸状暗紫极光云带 + 地面微弱粉紫辉映
+ * 2. 远景闪烁微星
+ * 3. 中远景飘雪
+ * 4. 镜头近景大尺寸虚化飘雪/花瓣（Foreground Bokeh Petals，营造电影级镜头景深）
  */
-export function createSkyScene(glowTex) {
+export function createSkyScene(glowTex, petalTex) {
   const group = new THREE.Group();
   const rand = createRNG(1001);
 
-  // 1. 暗紫极光背景幕布（Shader）
-  const auroraGeo = new THREE.PlaneGeometry(75, 42);
+  // ===== 1. 暗紫极光背景幕布 =====
+  const auroraGeo = new THREE.PlaneGeometry(82, 46);
   const auroraMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -37,7 +41,7 @@ export function createSkyScene(glowTex) {
       float noise(vec2 p) {
         vec2 i = floor(p);
         vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
+        f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
         float a = hash(i);
         float b = hash(i + vec2(1.0, 0.0));
         float c = hash(i + vec2(0.0, 1.0));
@@ -48,9 +52,9 @@ export function createSkyScene(glowTex) {
       float fbm(vec2 p) {
         float v = 0.0;
         float a = 0.5;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
           v += a * noise(p);
-          p = p * 2.04 + vec2(1.7, 9.2);
+          p = p * 2.03 + vec2(1.7, 9.2);
           a *= 0.5;
         }
         return v;
@@ -58,28 +62,30 @@ export function createSkyScene(glowTex) {
 
       void main() {
         vec2 uv = vUv;
-        // 柔和的波浪状暗紫极光带，位于画面中上方
-        float wave1 = 0.64 + 0.08 * sin(uv.x * 4.2 + uTime * 0.18) + 0.04 * cos(uv.x * 8.0 - uTime * 0.12);
-        float band1 = exp(-pow((uv.y - wave1) * 5.2, 2.0));
 
-        float wave2 = 0.52 + 0.07 * cos(uv.x * 3.1 - uTime * 0.14);
-        float band2 = exp(-pow((uv.y - wave2) * 4.5, 2.0));
+        // 画面左上与右上柔和起伏的暗紫极光帷幕（避开正中树冠，突出主体对比）
+        float wave1 = 0.68 + 0.07 * sin(uv.x * 4.5 + uTime * 0.16) + 0.035 * cos(uv.x * 9.0 - uTime * 0.11);
+        float band1 = exp(-pow((uv.y - wave1) * 5.6, 2.0));
 
-        float n = fbm(vec2(uv.x * 3.2 + uTime * 0.05, uv.y * 2.6 - uTime * 0.03));
-        float n2 = fbm(vec2(uv.x * 5.5 - uTime * 0.04, uv.y * 4.0));
+        float wave2 = 0.56 + 0.06 * cos(uv.x * 3.4 - uTime * 0.13);
+        float band2 = exp(-pow((uv.y - wave2) * 5.0, 2.0));
 
-        vec3 colDeep = vec3(0.002, 0.0004, 0.004);
-        vec3 colPurple = vec3(0.038, 0.005, 0.032);
-        vec3 colMagenta = vec3(0.072, 0.009, 0.048);
+        float n = fbm(vec2(uv.x * 3.4 + uTime * 0.04, uv.y * 2.8 - uTime * 0.025));
+        float n2 = fbm(vec2(uv.x * 6.0 - uTime * 0.035, uv.y * 4.2));
+        // 纵向极光丝帘纹理
+        float curtain = 0.65 + 0.35 * sin(uv.x * 26.0 + n * 5.0 + uTime * 0.2);
 
-        float aurora = (band1 * n * 0.9 + band2 * n2 * 0.5);
-        // 地平线以下渐暗至纯黑紫
-        float horizonFade = smoothstep(0.32, 0.58, uv.y) * smoothstep(0.98, 0.72, uv.y);
-        vec3 col = colDeep + mix(colPurple, colMagenta, n) * aurora * horizonFade * 0.85 * uIntensity;
+        vec3 colDeep = vec3(0.0015, 0.0003, 0.003);
+        vec3 colPurple = vec3(0.036, 0.0045, 0.030);
+        vec3 colMagenta = vec3(0.075, 0.009, 0.048);
 
-        // 树底极微弱紫晕
-        float groundGlow = exp(-pow((uv.x - 0.5) * 3.4, 2.0)) * exp(-pow((uv.y - 0.16) * 6.5, 2.0));
-        col += vec3(0.025, 0.003, 0.018) * groundGlow * 0.6;
+        float aurora = (band1 * n * 0.95 + band2 * n2 * 0.48) * curtain;
+        float horizonFade = smoothstep(0.32, 0.58, uv.y) * smoothstep(0.99, 0.74, uv.y);
+        vec3 col = colDeep + mix(colPurple, colMagenta, n) * aurora * horizonFade * 0.88 * uIntensity;
+
+        // 树底柔和星尘地面微光
+        float groundGlow = exp(-pow((uv.x - 0.5) * 3.2, 2.0)) * exp(-pow((uv.y - 0.17) * 7.0, 2.0));
+        col += vec3(0.032, 0.004, 0.022) * groundGlow * 0.75;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -89,17 +95,17 @@ export function createSkyScene(glowTex) {
   auroraMesh.position.set(0, 0.5, -24);
   group.add(auroraMesh);
 
-  // 2. 远景星空粒子
-  const starCount = Math.floor(650 * CONFIG.particleScale);
+  // ===== 2. 远景闪烁星空 =====
+  const starCount = Math.floor(720 * CONFIG.particleScale);
   const starPos = new Float32Array(starCount * 3);
   const starPhase = new Float32Array(starCount);
   const starSize = new Float32Array(starCount);
   for (let i = 0; i < starCount; i++) {
-    starPos[i * 3] = (rand() - 0.5) * 46;
+    starPos[i * 3] = (rand() - 0.5) * 48;
     starPos[i * 3 + 1] = (rand() - 0.5) * 28;
-    starPos[i * 3 + 2] = -6 - rand() * 16;
+    starPos[i * 3 + 2] = -7 - rand() * 16;
     starPhase[i] = rand() * Math.PI * 2;
-    starSize[i] = 1.2 + Math.pow(rand(), 3.0) * 4.0;
+    starSize[i] = 1.0 + Math.pow(rand(), 3.2) * 3.8;
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
@@ -123,8 +129,8 @@ export function createSkyScene(glowTex) {
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        float twinkle = 0.45 + 0.55 * sin(uTime * 1.8 + aPhase);
-        vAlpha = twinkle * 0.78;
+        float twinkle = 0.38 + 0.62 * pow(0.5 + 0.5 * sin(uTime * 1.9 + aPhase), 1.5);
+        vAlpha = twinkle * 0.76;
         gl_PointSize = aSize * uPixelRatio * (18.0 / max(-mv.z, 1.0));
       }
     `,
@@ -133,17 +139,16 @@ export function createSkyScene(glowTex) {
       void main() {
         float d = length(gl_PointCoord - 0.5);
         if (d > 0.5) discard;
-        float core = exp(-d * d * 18.0);
+        float core = exp(-d * d * 20.0);
         vec3 col = mix(vec3(1.0, 0.78, 0.92), vec3(1.0), core);
         gl_FragColor = vec4(col, core * vAlpha);
       }
     `,
   });
-  const stars = new THREE.Points(starGeo, starMat);
-  group.add(stars);
+  group.add(new THREE.Points(starGeo, starMat));
 
-  // 3. 飘雪与前景景深雪花（确定性位置函数，支持任意 t 跳转）
-  const snowCount = Math.floor(420 * CONFIG.particleScale);
+  // ===== 3. 中远景飘雪（确定性函数） =====
+  const snowCount = Math.floor(460 * CONFIG.particleScale);
   const snowBase = new Float32Array(snowCount * 3);
   const snowVel = new Float32Array(snowCount * 3);
   const snowSize = new Float32Array(snowCount);
@@ -152,11 +157,11 @@ export function createSkyScene(glowTex) {
   for (let i = 0; i < snowCount; i++) {
     snowBase[i * 3] = (rand() - 0.5) * 26;
     snowBase[i * 3 + 1] = (rand() - 0.5) * 16;
-    snowBase[i * 3 + 2] = -7 + rand() * 14;
-    snowVel[i * 3] = (rand() - 0.5) * 0.42; // x drift
-    snowVel[i * 3 + 1] = 0.45 + rand() * 0.85; // y fall speed
-    snowVel[i * 3 + 2] = rand() * Math.PI * 2; // sway phase
-    snowSize[i] = 0.08 + Math.pow(rand(), 2.4) * 0.24;
+    snowBase[i * 3 + 2] = -8 + rand() * 13;
+    snowVel[i * 3] = 0.12 + (rand() - 0.4) * 0.42; // 轻微随风斜飘
+    snowVel[i * 3 + 1] = 0.42 + rand() * 0.82;
+    snowVel[i * 3 + 2] = rand() * Math.PI * 2;
+    snowSize[i] = 0.065 + Math.pow(rand(), 2.4) * 0.18;
   }
 
   const snowGeo = new THREE.BufferGeometry();
@@ -180,8 +185,8 @@ export function createSkyScene(glowTex) {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 1.2);
-        gl_PointSize = clamp(aSize * 210.0 * uPixelRatio / dist, 1.5, 22.0);
-        vAlpha = smoothstep(22.0, 4.0, dist) * smoothstep(0.6, 2.5, dist);
+        gl_PointSize = clamp(aSize * 200.0 * uPixelRatio / dist, 1.5, 18.0);
+        vAlpha = smoothstep(22.0, 4.0, dist) * smoothstep(0.8, 2.8, dist);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -190,42 +195,98 @@ export function createSkyScene(glowTex) {
       varying float vAlpha;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.85, 0.94), vec3(1.0), tex.r);
+        vec3 col = mix(vec3(1.0, 0.82, 0.93), vec3(1.0), tex.r);
         gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
       }
     `,
   });
-  const snowPoints = new THREE.Points(snowGeo, snowMat);
-  group.add(snowPoints);
+  group.add(new THREE.Points(snowGeo, snowMat));
+
+  // ===== 4. 近景景深虚化雪瓣（原视频标志性的斜飘柔光斑） =====
+  const bokehCount = Math.floor(38 * CONFIG.particleScale);
+  const bokehBase = new Float32Array(bokehCount * 3);
+  const bokehVel = new Float32Array(bokehCount * 3);
+  const bokehSize = new Float32Array(bokehCount);
+  const bokehPos = new Float32Array(bokehCount * 3);
+
+  for (let i = 0; i < bokehCount; i++) {
+    bokehBase[i * 3] = (rand() - 0.5) * 16;
+    bokehBase[i * 3 + 1] = (rand() - 0.5) * 11;
+    bokehBase[i * 3 + 2] = 4.2 + rand() * 4.8; // 贴近镜头前方
+    bokehVel[i * 3] = 0.25 + rand() * 0.45;
+    bokehVel[i * 3 + 1] = 0.38 + rand() * 0.55;
+    bokehVel[i * 3 + 2] = rand() * Math.PI * 2;
+    bokehSize[i] = 0.16 + rand() * 0.28;
+  }
+
+  const bokehGeo = new THREE.BufferGeometry();
+  bokehGeo.setAttribute('position', new THREE.BufferAttribute(bokehPos, 3));
+  bokehGeo.setAttribute('aSize', new THREE.BufferAttribute(bokehSize, 1));
+
+  const bokehMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uMap: { value: petalTex },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uOpacity: { value: 0.45 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float dist = max(-mv.z, 1.0);
+        gl_PointSize = clamp(aSize * 220.0 * uPixelRatio / dist, 6.0, 38.0);
+        // 越贴近镜头越虚化半透明，不抢主体
+        vAlpha = smoothstep(0.8, 3.2, dist) * 0.65;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        gl_FragColor = vec4(tex.rgb, tex.a * vAlpha * uOpacity);
+      }
+    `,
+  });
+  group.add(new THREE.Points(bokehGeo, bokehMat));
 
   function update(t) {
     auroraMat.uniforms.uTime.value = t;
     starMat.uniforms.uTime.value = t;
 
-    // 前 2.2 秒在星门/隧道中，雪花稍弱；树出现后完全显现
-    snowMat.uniforms.uOpacity.value = t < 2.5 ? 0.28 : 0.78;
+    snowMat.uniforms.uOpacity.value = t < 2.3 ? 0.32 : 0.78;
+    bokehMat.uniforms.uOpacity.value = t < 2.8 ? 0.18 : 0.46;
 
-    const attr = snowGeo.attributes.position;
-    const arr = attr.array;
+    const sArr = snowGeo.attributes.position.array;
     for (let i = 0; i < snowCount; i++) {
-      const bx = snowBase[i * 3];
-      const by = snowBase[i * 3 + 1];
-      const bz = snowBase[i * 3 + 2];
-      const vx = snowVel[i * 3];
-      const vy = snowVel[i * 3 + 1];
-      const ph = snowVel[i * 3 + 2];
-
-      let x = bx + vx * t + Math.sin(t * 0.7 + ph) * 0.45;
-      let y = by - vy * t;
-      // 环绕边界 [-8, 8] x [-13, 13]
+      let x = snowBase[i * 3] + snowVel[i * 3] * t + Math.sin(t * 0.75 + snowVel[i * 3 + 2]) * 0.42;
+      let y = snowBase[i * 3 + 1] - snowVel[i * 3 + 1] * t;
       x = ((((x + 13) % 26) + 26) % 26) - 13;
       y = ((((y + 8) % 16) + 16) % 16) - 8;
-
-      arr[i * 3] = x;
-      arr[i * 3 + 1] = y;
-      arr[i * 3 + 2] = bz;
+      sArr[i * 3] = x;
+      sArr[i * 3 + 1] = y;
+      sArr[i * 3 + 2] = snowBase[i * 3 + 2];
     }
-    attr.needsUpdate = true;
+    snowGeo.attributes.position.needsUpdate = true;
+
+    const bArr = bokehGeo.attributes.position.array;
+    for (let i = 0; i < bokehCount; i++) {
+      let x = bokehBase[i * 3] + bokehVel[i * 3] * t + Math.sin(t * 0.9 + bokehVel[i * 3 + 2]) * 0.35;
+      let y = bokehBase[i * 3 + 1] - bokehVel[i * 3 + 1] * t;
+      x = ((((x + 8) % 16) + 16) % 16) - 8;
+      y = ((((y + 5.5) % 11) + 11) % 11) - 5.5;
+      bArr[i * 3] = x;
+      bArr[i * 3 + 1] = y;
+      bArr[i * 3 + 2] = bokehBase[i * 3 + 2];
+    }
+    bokehGeo.attributes.position.needsUpdate = true;
   }
 
   return { group, update };

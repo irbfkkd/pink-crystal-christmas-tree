@@ -3,10 +3,17 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 import { CONFIG } from './config.js';
 import { easeInOutCubic, lerp, rangeProgress, smoothstep } from './timeline.js';
-import { createGlowTexture, createStarFlareTexture } from './utils/textures.js';
+import {
+  createBokehPetalTexture,
+  createGlowTexture,
+  createMistTexture,
+  createSparkleTexture,
+  createStarFlareTexture,
+} from './utils/textures.js';
 import { createSkyScene } from './scenes/sky.js';
 import { createPortalScene } from './scenes/portal.js';
 import { createVortexAndGiftScene } from './scenes/vortex.js';
@@ -26,7 +33,7 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(CONFIG.colors.bg);
@@ -39,36 +46,84 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.position.set(0, 0.35, 10.6);
 
-// 灯光：保证水晶切面（星门、礼盒、针叶、大碎晶）呈现细腻粉白高光与明暗层次
+// 灯光（辅助场景环境反射）
 const ambientLight = new THREE.AmbientLight(0x3a0f2a, 0.9);
 const keyLight = new THREE.DirectionalLight(0xffeaf6, 1.85);
 keyLight.position.set(5, 8, 7);
 const rimLight = new THREE.DirectionalLight(0xe85aa8, 1.35);
 rimLight.position.set(-6, 2, -6);
-const bottomLight = new THREE.PointLight(0xd968a8, 0.9, 16);
-bottomLight.position.set(0, -2.5, 4);
-scene.add(ambientLight, keyLight, rimLight, bottomLight);
+scene.add(ambientLight, keyLight, rimLight);
 
-// 后期：UnrealBloom 辉光（高阈值，仅让高光、光带、爱心、冲击波泛光，保留树体水晶质感）
+// ===== 电影级后期管线（UnrealBloom + OutputPass + 柔粉调色/边缘微色散/暗角） =====
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.54,  // strength
-  0.52,  // radius
-  0.50   // threshold
+  0.58,  // strength
+  0.62,  // radius：更宽更柔和的梦幻光晕扩散
+  0.44   // threshold
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
+const CinemaGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uAberration: { value: 0.0015 },
+    uVignette: { value: 0.28 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uAberration;
+    uniform float uVignette;
+    varying vec2 vUv;
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float r2 = dot(centered, centered);
+
+      // 1. 镜头边缘极轻微粉青色散（还原原视频边缘水晶光斑质感）
+      vec2 offset = centered * r2 * uAberration * 3.2;
+      float r = texture2D(tDiffuse, vUv + offset).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - offset * 0.85).b;
+      vec3 col = vec3(r, g, b);
+
+      // 2. 玫瑰暖粉柔光染色（避免高亮过曝区呈现刺眼数码死白）
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      vec3 roseTint = vec3(1.03, 0.95, 0.99);
+      col = mix(col, col * roseTint, smoothstep(0.35, 0.95, luma) * 0.55);
+
+      // 3. 柔和电影暗角
+      float vig = 1.0 - r2 * uVignette * 2.2;
+      col *= clamp(vig, 0.0, 1.0);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+const cinemaPass = new ShaderPass(CinemaGradeShader);
+composer.addPass(cinemaPass);
+
 // ===== 程序化纹理与子场景 =====
 const glowTex = createGlowTexture(128);
+const mistTex = createMistTexture(128);
+const petalTex = createBokehPetalTexture(128);
+const sparkleTex = createSparkleTexture(128);
 const flareTex = createStarFlareTexture(256);
 
-const sky = createSkyScene(glowTex);
+const sky = createSkyScene(glowTex, petalTex);
 const portal = createPortalScene(flareTex, glowTex);
 const vortex = createVortexAndGiftScene(glowTex, flareTex);
-const tree = createTreeScene(glowTex, flareTex);
+const tree = createTreeScene(glowTex, flareTex, mistTex, sparkleTex);
 const ribbon = createRibbonScene(glowTex, flareTex);
 const heart = createHeartScene(glowTex, flareTex);
 
@@ -84,31 +139,30 @@ function updateCamera(t) {
   const aspect = window.innerWidth / window.innerHeight;
   const isPortrait = aspect < 1.0;
 
-  // 竖屏适当拉远相机，让树和底部祝福语都能完整展示
-  const baseZ = isPortrait ? 14.5 : 10.6;
-  const baseY = isPortrait ? -0.45 : 0.42;
+  const baseZ = isPortrait ? 14.5 : 10.55;
+  const baseY = isPortrait ? -0.45 : 0.40;
 
-  // 14.8s 后镜头微微右移目标（仅横屏），让树微偏中左，给右侧祝福语留出呼吸感
-  const wishShift = isPortrait ? 0 : easeInOutCubic(rangeProgress(t, 14.6, 16.5)) * 0.55;
+  // 14.6s 后镜头平缓右移视角中心，给右侧祝福语留出从容构图空间
+  const wishShift = isPortrait ? 0 : easeInOutCubic(rangeProgress(t, 14.6, 16.5)) * 0.54;
 
-  // 炸裂瞬间轻微镜头推进与微震
   const burstPulse = smoothstep(8.75, 9.0, t) * (1.0 - smoothstep(9.0, 11.4, t));
-  const shakeAmt = smoothstep(8.8, 8.95, t) * (1.0 - smoothstep(8.95, 9.5, t)) * 0.14;
+  const shakeAmt = smoothstep(8.8, 8.95, t) * (1.0 - smoothstep(8.95, 9.5, t)) * 0.13;
   const shakeX = Math.sin(t * 62.0) * shakeAmt;
   const shakeY = Math.cos(t * 53.0) * shakeAmt;
 
-  // 开场 0~2s 位于星门中心，稍微贴近
   const introZ = lerp(10.0, baseZ, smoothstep(0.0, 2.2, t));
-  const camZ = introZ - burstPulse * 0.75;
-  const camX = wishShift + Math.sin(t * 0.35) * 0.12 + shakeX;
-  const camY = baseY + Math.cos(t * 0.28) * 0.08 + shakeY;
+  const camZ = introZ - burstPulse * 0.72;
+  const camX = wishShift + Math.sin(t * 0.35) * 0.11 + shakeX;
+  const camY = baseY + Math.cos(t * 0.28) * 0.07 + shakeY;
 
   camera.position.set(camX, camY, camZ);
-  camera.lookAt(wishShift * 0.85, isPortrait ? -0.35 : 0.32, 0);
+  camera.lookAt(wishShift * 0.85, isPortrait ? -0.35 : 0.30, 0);
 
-  // 动态 Bloom：蓄力与炸裂瞬间增强辉光，其余保持通透细腻
+  // 动态 Bloom 与边缘色散联动
   const chargeGlow = smoothstep(7.6, 8.8, t) * (1.0 - smoothstep(8.85, 9.4, t));
-  bloomPass.strength = 0.54 + chargeGlow * 0.52;
+  const warpSpike = smoothstep(1.3, 2.1, t) * (1.0 - smoothstep(2.3, 3.2, t));
+  bloomPass.strength = 0.56 + chargeGlow * 0.52;
+  cinemaPass.uniforms.uAberration.value = 0.0014 + (chargeGlow + warpSpike + burstPulse * 0.6) * 0.0028;
 }
 
 // ===== 主循环 =====
@@ -150,7 +204,6 @@ function animate(now) {
   renderAt(t);
 }
 
-// 暴露给调试/自动化截图使用
 window.__NOEL_RENDER_AT__ = (t) => {
   CONFIG.fixedTime = t;
   renderAt(t);
@@ -171,7 +224,6 @@ window.addEventListener('resize', () => {
   composer.setSize(w, h);
 });
 
-// 可选：?record=1 自动录制 22 秒 WebM 视频
 if (CONFIG.autoRecord && typeof MediaRecorder !== 'undefined') {
   const stream = canvas.captureStream(30);
   const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' });

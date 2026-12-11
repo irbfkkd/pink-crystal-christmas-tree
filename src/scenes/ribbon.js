@@ -4,9 +4,10 @@ import { TREE_METRICS } from './tree.js';
 import { createRNG, easeInOutCubic, rangeProgress, smoothstep } from '../timeline.js';
 
 /**
- * 第五幕（14.0s ~ 21.5s+）：光带绕枝 windRibbon(t)
- * - 沿圣诞树外轮廓由底至顶螺旋缠绕 3.6 圈的发光白色/粉光带
- * - 伴随光带流淌的璀璨星尘粒子尾迹
+ * 第五幕 V2（14.0s ~ 21.5s+）：光带绕枝 windRibbon(t)
+ * - 摒弃生硬塑料圆管，改用“双交叉柔边高斯羽化丝绸光带 + 4200 颗流沙星尘粒子带”
+ * - 半径随高度做微幅起伏，自然穿插于前排松枝之间，营造真实前后景深穿插感
+ * - 首尾两端柔滑收细，避免树顶与爱心衔接处过曝结块
  */
 export function createRibbonScene(glowTex, flareTex) {
   const group = new THREE.Group();
@@ -15,23 +16,76 @@ export function createRibbonScene(glowTex, flareTex) {
   const { baseY, height, baseRadius } = TREE_METRICS;
   const turns = 3.55;
   const curvePts = [];
-  const segCount = 220;
+  const segCount = 260;
 
   for (let i = 0; i <= segCount; i++) {
-    const u = i / segCount; // 0=底, 1=顶
-    const y = baseY + 0.15 + u * (height + 0.12);
-    const r = (baseRadius * Math.pow(1.0 - u, 1.02) + 0.08) * (1.0 - Math.pow(u, 8.0) * 0.85);
-    const angle = u * Math.PI * 2 * turns - 1.1;
+    const u = i / segCount;
+    const y = baseY + 0.14 + u * (height + 0.08);
+    // 贴合松枝轮廓并带轻微呼吸起伏，使部分外伸松针自然半遮挡光带
+    const undulate = 0.93 + 0.08 * Math.sin(u * Math.PI * 22.0);
+    const baseR = baseRadius * Math.pow(1.0 - u, 0.95) * undulate + 0.03;
+    const r = baseR * (1.0 - Math.pow(u, 7.5) * 0.88);
+    const angle = u * Math.PI * 2 * turns - 1.15;
     curvePts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
   }
 
   const curve = new THREE.CatmullRomCurve3(curvePts);
 
-  // 1. 发光能量光带主干（Shader 渐进绘制 + 能量流光）
-  const tubeGeo = new THREE.TubeGeometry(curve, 260, 0.044, 8, false);
-  const tubeMat = new THREE.ShaderMaterial({
+  // 构建正交双交叉柔边丝带网格（任意视角都呈柔和羽化丝带，无硬边圆管感）
+  function buildSilkStripGeometry(curveObj, segments, halfWidth, tiltAngle) {
+    const frames = curveObj.computeFrenetFrames(segments, false);
+    const positions = new Float32Array((segments + 1) * 2 * 3);
+    const uvs = new Float32Array((segments + 1) * 2 * 2);
+    const indices = [];
+
+    const cosA = Math.cos(tiltAngle);
+    const sinA = Math.sin(tiltAngle);
+    const dir = new THREE.Vector3();
+
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      const pt = curveObj.getPointAt(u);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+
+      dir.set(
+        N.x * cosA + B.x * sinA,
+        N.y * cosA + B.y * sinA,
+        N.z * cosA + B.z * sinA
+      ).normalize();
+
+      // 越往树顶丝带越纤巧
+      const w = halfWidth * (1.1 - u * 0.52);
+
+      positions[i * 6] = pt.x - dir.x * w;
+      positions[i * 6 + 1] = pt.y - dir.y * w;
+      positions[i * 6 + 2] = pt.z - dir.z * w;
+      positions[i * 6 + 3] = pt.x + dir.x * w;
+      positions[i * 6 + 4] = pt.y + dir.y * w;
+      positions[i * 6 + 5] = pt.z + dir.z * w;
+
+      uvs[i * 4] = u;
+      uvs[i * 4 + 1] = 0;
+      uvs[i * 4 + 2] = u;
+      uvs[i * 4 + 3] = 1;
+
+      if (i < segments) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    return geo;
+  }
+
+  const silkMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
@@ -52,30 +106,40 @@ export function createRibbonScene(glowTex, flareTex) {
       varying vec2 vUv;
 
       void main() {
-        float head = uProgress;
-        if (vUv.x > head) discard;
+        if (vUv.x > uProgress) discard;
 
-        // 末端柔滑淡入 + 头部高亮
-        float tipGlow = exp(-pow((head - vUv.x) * 18.0, 2.0));
-        float tailFade = smoothstep(0.0, 0.08, vUv.x);
-        float flow = 0.78 + 0.22 * sin(vUv.x * 32.0 - uTime * 5.2);
+        // 横截面柔和双高斯：纤细亮白丝芯 + 宽幅樱花粉光雾羽化边缘
+        float d = (vUv.y - 0.5) * 2.0;
+        // 丝绸微幅扭动流波
+        float wave = 0.14 * sin(vUv.x * 42.0 - uTime * 4.2);
+        float dw = d - wave;
 
-        // 径向中心最亮
-        float core = sin(vUv.y * 3.1415926);
-        vec3 colPink = vec3(1.0, 0.68, 0.88);
+        float core = exp(-dw * dw * 22.0);
+        float silkHalo = exp(-d * d * 3.4);
+
+        // 流动能量明暗纹理
+        float flow = 0.72 + 0.28 * sin(vUv.x * 28.0 - uTime * 4.8) * cos(vUv.x * 64.0 - uTime * 2.5);
+        float tipGlow = exp(-pow((uProgress - vUv.x) * 20.0, 2.0));
+
+        // 首尾柔滑渐隐（顶部与心冠柔顺过渡，不结白块）
+        float endTaper = smoothstep(0.0, 0.07, vUv.x) * (1.0 - 0.35 * smoothstep(0.92, 1.0, vUv.x));
+
+        vec3 colRose = vec3(0.98, 0.56, 0.80);
         vec3 colWhite = vec3(1.0, 0.97, 1.0);
-        vec3 col = mix(colPink, colWhite, clamp(core * 0.85 + tipGlow * 0.6, 0.0, 1.0));
+        vec3 col = mix(colRose, colWhite, clamp(core * 0.9 + tipGlow * 0.5, 0.0, 1.0));
 
-        float alpha = (0.76 * flow + tipGlow * 0.85) * tailFade * uOpacity;
-        gl_FragColor = vec4(col * (1.42 + tipGlow * 0.9), alpha);
+        float alpha = (core * 0.62 + silkHalo * 0.26) * flow * endTaper * uOpacity + tipGlow * silkHalo * 0.55 * uOpacity;
+        gl_FragColor = vec4(col * (1.05 + tipGlow * 0.7), alpha);
       }
     `,
   });
-  const ribbonMesh = new THREE.Mesh(tubeGeo, tubeMat);
-  group.add(ribbonMesh);
 
-  // 2. 光带周围漂浮的细碎星尘尾迹
-  const dustCount = Math.floor(2400 * CONFIG.particleScale);
+  const strip1 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.22, 0.25), silkMat);
+  const strip2 = new THREE.Mesh(buildSilkStripGeometry(curve, 300, 0.22, 0.25 + Math.PI * 0.5), silkMat);
+  group.add(strip1, strip2);
+
+  // ===== 2. 高密度星河细沙尾迹粒子（4200 颗，带微垂星尘流苏感） =====
+  const dustCount = Math.floor(4200 * CONFIG.particleScale);
   const dustPos = new Float32Array(dustCount * 3);
   const dustU = new Float32Array(dustCount);
   const dustSize = new Float32Array(dustCount);
@@ -83,13 +147,17 @@ export function createRibbonScene(glowTex, flareTex) {
 
   for (let i = 0; i < dustCount; i++) {
     const u = rand();
-    const pt = curve.getPoint(u);
-    const spread = 0.22 * (1.0 - u * 0.45);
+    const pt = curve.getPointAt(u);
+    // 高斯聚拢在丝带附近，少量向下微垂散落如星沙
+    const isCoreDust = rand() < 0.68;
+    const spread = (isCoreDust ? 0.11 : 0.30) * (1.08 - u * 0.48);
+    const drop = isCoreDust ? 0 : -rand() * 0.16;
+
     dustPos[i * 3] = pt.x + (rand() - 0.5) * spread * 2.0;
-    dustPos[i * 3 + 1] = pt.y + (rand() - 0.5) * spread * 1.4;
+    dustPos[i * 3 + 1] = pt.y + (rand() - 0.5) * spread * 1.3 + drop;
     dustPos[i * 3 + 2] = pt.z + (rand() - 0.5) * spread * 2.0;
     dustU[i] = u;
-    dustSize[i] = 0.05 + Math.pow(rand(), 2.2) * 0.14;
+    dustSize[i] = isCoreDust ? 0.036 + Math.pow(rand(), 2.2) * 0.095 : 0.05 + Math.pow(rand(), 2.4) * 0.14;
     dustPhase[i] = rand() * Math.PI * 2;
   }
 
@@ -120,17 +188,19 @@ export function createRibbonScene(glowTex, flareTex) {
       uniform float uPixelRatio;
 
       varying float vAlpha;
+      varying float vHot;
 
       void main() {
-        float visible = smoothstep(aU - 0.015, aU + 0.025, uProgress);
+        float visible = smoothstep(aU - 0.01, aU + 0.025, uProgress);
         vec3 p = position;
-        p.y += sin(uTime * 1.8 + aPhase) * 0.035;
+        p.y += sin(uTime * 1.9 + aPhase) * 0.028;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
 
-        float twinkle = 0.55 + 0.45 * sin(uTime * 3.8 + aPhase);
-        float tipBoost = 1.0 + 0.8 * exp(-pow((uProgress - aU) * 14.0, 2.0));
-        gl_PointSize = clamp(aSize * tipBoost * 240.0 * uPixelRatio / max(-mv.z, 1.0), 1.0, 22.0);
+        float twinkle = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uTime * 4.2 + aPhase), 1.6);
+        float tipBoost = exp(-pow((uProgress - aU) * 16.0, 2.0));
+        vHot = tipBoost;
+        gl_PointSize = clamp(aSize * (1.0 + tipBoost * 0.85) * 215.0 * uPixelRatio / max(-mv.z, 1.0), 1.0, 20.0);
         vAlpha = visible * twinkle;
       }
     `,
@@ -138,18 +208,18 @@ export function createRibbonScene(glowTex, flareTex) {
       uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vAlpha;
+      varying float vHot;
       void main() {
         if (vAlpha < 0.01) discard;
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.76, 0.92), vec3(1.0), tex.r);
-        gl_FragColor = vec4(col * 1.2, tex.a * vAlpha * uOpacity);
+        vec3 col = mix(vec3(1.0, 0.72, 0.90), vec3(1.0, 0.98, 1.0), clamp(tex.r + vHot * 0.5, 0.0, 1.0));
+        gl_FragColor = vec4(col * 1.15, tex.a * vAlpha * uOpacity * 0.78);
       }
     `,
   });
-  const ribbonDust = new THREE.Points(dustGeo, dustMat);
-  group.add(ribbonDust);
+  group.add(new THREE.Points(dustGeo, dustMat));
 
-  // 3. 光带行进前端的璀璨流星光头
+  // ===== 3. 领航流星光头 =====
   const headMat = new THREE.SpriteMaterial({
     map: flareTex,
     color: 0xfff0fa,
@@ -159,7 +229,7 @@ export function createRibbonScene(glowTex, flareTex) {
     depthWrite: false,
   });
   const headSprite = new THREE.Sprite(headMat);
-  headSprite.scale.set(1.5, 1.5, 1);
+  headSprite.scale.set(1.4, 1.4, 1);
   group.add(headSprite);
 
   function update(t) {
@@ -167,28 +237,25 @@ export function createRibbonScene(glowTex, flareTex) {
     group.visible = active;
     if (!active) return;
 
-    // 14.0s ~ 15.75s 从底部螺旋缠绕至树顶
     const prog = easeInOutCubic(rangeProgress(t, 14.05, 15.78));
     const fadeIn = smoothstep(14.0, 14.25, t);
 
-    // 与树体保持轻微同步旋转
-    group.rotation.y = (t - 14.0) * 0.06;
+    // 与圣诞树自转柔和协同
+    group.rotation.y = (t - 14.0) * 0.10;
 
-    tubeMat.uniforms.uTime.value = t;
-    tubeMat.uniforms.uProgress.value = prog;
-    tubeMat.uniforms.uOpacity.value = fadeIn * 0.92;
+    silkMat.uniforms.uTime.value = t;
+    silkMat.uniforms.uProgress.value = prog;
+    silkMat.uniforms.uOpacity.value = fadeIn * 0.88;
 
     dustMat.uniforms.uTime.value = t;
     dustMat.uniforms.uProgress.value = prog;
-    dustMat.uniforms.uOpacity.value = fadeIn * 0.88;
+    dustMat.uniforms.uOpacity.value = fadeIn * 0.92;
 
-    // 领航光头在缠绕期最亮，到达顶端点燃爱心后柔和淡出
-    const headOp = smoothstep(14.05, 14.25, t) * (1.0 - smoothstep(15.65, 16.2, t));
+    const headOp = smoothstep(14.05, 14.25, t) * (1.0 - smoothstep(15.65, 16.15, t));
     headSprite.visible = headOp > 0.01;
     if (headSprite.visible) {
-      const pt = curve.getPoint(prog);
-      headSprite.position.copy(pt);
-      headMat.opacity = headOp * 0.95;
+      headSprite.position.copy(curve.getPointAt(prog));
+      headMat.opacity = headOp * 0.92;
     }
   }
 
