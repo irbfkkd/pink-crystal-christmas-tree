@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Merry Christmas — Pink Crystal Tree (noel.js)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>❄️</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=Great+Vibes&family=JetBrains+Mono:wght@300;400;500&family=Ma+Shan+Zheng&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- 左上角 noel.js 代码面板 -->
+  <aside id="code-panel" aria-label="noel.js timeline">
+    <div class="code-header">
+      <span class="code-filename">noel.js</span>
+      <span class="code-timer" id="code-timer">00.0 s</span>
+    </div>
+    <div class="code-progress-track">
+      <div class="code-progress-fill" id="code-progress-fill"></div>
+    </div>
+    <div class="code-comment" id="code-comment">// 穿越星门</div>
+    <div class="code-lines" id="code-lines"></div>
+  </aside>
+
+  <!-- 右侧祝福语 -->
+  <section id="wish-panel" aria-label="Christmas Wish">
+    <h1 class="wish-title" id="wish-title"></h1>
+    <div class="wish-body" id="wish-body"></div>
+    <p class="wish-en" id="wish-en"></p>
+  </section>
+
+  <!-- 重播按钮（结束后右下角淡入，悬停可见） -->
+  <button id="replay-btn" type="button" title="重新播放">↻ Replay</button>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
