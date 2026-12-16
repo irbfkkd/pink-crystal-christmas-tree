@@ -79,7 +79,7 @@ export const CODE_STEPS = [
   { ln: '08', start: 8.5,  typeDur: 0.7, comment: '// 碎晶炸开',     kw: 'const', v: 'dust',   fn: 'scatter(t);' },
   { ln: '09', start: 11.4, typeDur: 0.9, comment: '// 逆流重组',     kw: 'const', v: 'snow',   fn: 'gather(t);' },
   { ln: '10', start: 14.0, typeDur: 0.9, comment: '// 光带绕枝',     kw: 'const', v: 'silk',   fn: 'windRibbon(t);' },
-  { ln: '11', start: 15.65,typeDur: 0.65,comment: '// 点亮心冠',     kw: 'const', v: 'heart',  fn: 'lightHeart(t);' },
-  { ln: '12', start: 16.3, typeDur: 0.8, comment: '// 落笔成句',     kw: 'const', v: 'ink',    fn: 'writeWish(t);' },
-  { ln: '13', start: 18.8, typeDur: 0.9, comment: '// 树顶的心跳',   kw: 'const', v: 'beat',   fn: 'pulseHeart(t);' },
+  { ln: '11', start: 15.75,typeDur: 0.65,comment: '// 点亮心冠',     kw: 'const', v: 'heart',  fn: 'lightHeart(t);' },
+  { ln: '12', start: 16.4, typeDur: 0.8, comment: '// 落笔成句',     kw: 'const', v: 'ink',    fn: 'writeWish(t);' },
+  { ln: '13', start: 18.7, typeDur: 0.9, comment: '// 树顶的心跳',   kw: 'const', v: 'beat',   fn: 'pulseHeart(t);' },
 ];

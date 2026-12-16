@@ -12,19 +12,18 @@ import {
 } from '../timeline.js';
 
 /**
- * 第二幕（1.25s ~ 7.6s）：
- * V2 升级：
- * - 丝绸状高频流体星云隧道（消除低频块状噪点，呈现柔和径向星云丝缕）
- * - 迎面扑来的景深光斑星群（还原原视频 f_03.png 璀璨粒子洪流）
- * - 柔边高斯渐变波浪冲击波光环（还原 t_2.1.png 丝滑半透明流体光波）
- * - Fresnel 半透明冰晶礼盒 + 盒内暖粉发光核心
+ * 第二幕 V5（精细对齐 audit_2.1.png 与 audit_4.2.png 左图）：
+ * 1. 宽幅横向流线型星云漩涡（左右高亮玫瑰星云流翼 + 上方半透明烟纱褶皱）
+ * 2. 中心奇点密集喷涌的 650 颗景深白粉光斑 + 240 道短促放射彗星流线（彻底填满冲击波圈内的璀璨星群！）
+ * 3. 1.28:1 宽椭圆柔光渐变波浪冲击波环（内芯亮白、外圈柔和樱花粉晕染）
+ * 4. 镂空开口式 3D 冰晶礼盒（盒内深暗空腔 + 亮白丝带棱边 + 开盖后悬浮分离在盒口上方的盒盖与立体蝴蝶结，完全对齐 audit_4.2.png 左下角！）
  */
 export function createVortexAndGiftScene(glowTex, flareTex) {
   const group = new THREE.Group();
   const rand = createRNG(3003);
 
-  // ===== 1. 丝绸流体星云漩涡隧道 =====
-  const tunnelGeo = new THREE.CylinderGeometry(9.2, 1.0, 34, 96, 24, true);
+  // ===== 1. 丝滑宽幅星云漩涡隧道 =====
+  const tunnelGeo = new THREE.CylinderGeometry(9.6, 0.85, 34, 96, 24, true);
   tunnelGeo.rotateX(Math.PI / 2);
   const tunnelMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -47,12 +46,11 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       uniform float uOpacity;
       varying vec2 vUv;
 
-      // 大尺度柔滑旋臂流场（消除中心生硬黑色花瓣，呈现原视频丝滑宽幅星云旋涡）
       float silkField(float ang, float depth, float t) {
-        float s1 = sin(ang * 1.0 + depth * 5.2 - t * 2.0);
-        float s2 = cos(ang * 2.0 - depth * 4.0 - t * 1.4 + s1 * 0.9);
-        float s3 = sin(ang * 3.0 + depth * 7.5 - t * 2.4 + s2 * 0.7);
-        return clamp(0.48 + 0.26 * s1 + 0.18 * s2 + 0.12 * s3, 0.0, 1.0);
+        float s1 = sin(ang * 1.0 + depth * 5.0 - t * 2.0);
+        float s2 = cos(ang * 2.0 - depth * 3.8 - t * 1.4 + s1 * 0.85);
+        float s3 = sin(ang * 3.0 + depth * 7.2 - t * 2.3 + s2 * 0.65);
+        return clamp(0.50 + 0.25 * s1 + 0.17 * s2 + 0.11 * s3, 0.0, 1.0);
       }
 
       void main() {
@@ -60,22 +58,25 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
         float depth = vUv.y;
 
         float f1 = silkField(ang, depth, uTime);
-        float f2 = silkField(ang + 1.2, depth * 1.35, uTime * 1.15);
-        float silk = smoothstep(0.18, 0.88, f1 * 0.62 + f2 * 0.45);
+        float f2 = silkField(ang + 1.1, depth * 1.3, uTime * 1.15);
+        float silk = smoothstep(0.14, 0.90, f1 * 0.62 + f2 * 0.44);
 
-        // 左右两侧横向舒展的粉紫星云流波，铺满外圈不留死黑断块
-        float wing = 0.45 + 0.55 * pow(abs(cos(ang)), 1.2);
-        float contourBands = 0.68 + 0.32 * sin(silk * 16.0);
+        // 左右水平方向（cos(ang) ≈ ±1）呈现原视频标志性的高亮粉紫水平射线翼，上方带柔和灰粉烟纱层
+        float horizBeam = pow(abs(cos(ang)), 2.2);
+        float upperVeil = pow(max(sin(ang), 0.0), 1.8) * 0.55;
+        float contour = 0.72 + 0.28 * sin(silk * 18.0 + depth * 6.0);
 
-        vec3 colDark = vec3(0.025, 0.004, 0.022);
-        vec3 colMagenta = vec3(0.30, 0.042, 0.180);
-        vec3 colRose = vec3(0.62, 0.18, 0.42);
+        vec3 colDark = vec3(0.022, 0.003, 0.020);
+        vec3 colMagenta = vec3(0.28, 0.038, 0.170);
+        vec3 colBeam = vec3(0.72, 0.22, 0.48);
+        vec3 colSmoke = vec3(0.45, 0.30, 0.40);
 
-        vec3 col = mix(colDark, colMagenta, silk * contourBands);
-        col = mix(col, colRose, pow(silk, 1.9) * wing * contourBands);
+        vec3 col = mix(colDark, colMagenta, silk * contour);
+        col += colBeam * horizBeam * pow(silk, 1.5) * 0.75;
+        col += colSmoke * upperVeil * pow(silk, 2.0) * 0.55;
 
-        float edge = smoothstep(0.0, 0.20, depth) * smoothstep(0.98, 0.42, depth);
-        gl_FragColor = vec4(col, (0.25 + 0.75 * silk) * edge * uOpacity * 0.85);
+        float edge = smoothstep(0.0, 0.18, depth) * smoothstep(0.99, 0.46, depth);
+        gl_FragColor = vec4(col, (0.28 + 0.72 * silk) * edge * uOpacity * 0.86);
       }
     `,
   });
@@ -83,23 +84,24 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   tunnelMesh.position.z = -5.5;
   group.add(tunnelMesh);
 
-  // ===== 2. 径向光速穿梭细线 =====
-  const lineCount = 130;
+  // ===== 2. 密集放射光速线（中心向外喷射的短促高光流星线 + 外圈长速度线） =====
+  const lineCount = 240;
   const lineBase = [];
   const linePositions = new Float32Array(lineCount * 6);
   for (let i = 0; i < lineCount; i++) {
+    const isInnerBurst = i < 130;
     lineBase.push({
       angle: rand() * Math.PI * 2,
-      radius: 0.9 + rand() * 5.6,
-      zOffset: rand() * 18,
-      len: 1.2 + rand() * 2.8,
-      speed: 11 + rand() * 14,
+      radius: isInnerBurst ? 0.32 + Math.pow(rand(), 1.3) * 2.4 : 1.8 + rand() * 4.8,
+      zOffset: rand() * 16,
+      len: isInnerBurst ? 0.55 + rand() * 1.35 : 1.4 + rand() * 2.8,
+      speed: isInnerBurst ? 9 + rand() * 11 : 12 + rand() * 14,
     });
   }
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
   const lineMat = new THREE.LineBasicMaterial({
-    color: 0xffd4eb,
+    color: 0xffe4f3,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
@@ -108,19 +110,21 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   const speedLines = new THREE.LineSegments(lineGeo, lineMat);
   group.add(speedLines);
 
-  // ===== 3. 隧道中迎面飞掠的璀璨景深星斑群（还原 f_03.png 中心喷涌星群） =====
-  const rushCount = 340;
+  // ===== 3. 奇点中心密集喷涌的 640 颗璀璨景深星斑（1:1 填满 audit_2.1.png 左图冲击波圈内星群！） =====
+  const rushCount = 640;
   const rushPos = new Float32Array(rushCount * 3);
   const rushSize = new Float32Array(rushCount);
   const rushSeed = [];
   for (let i = 0; i < rushCount; i++) {
+    // 70% 集中在中心半径 0.15~2.4 内，营造中心奇点喷涌星团感
+    const isCoreCluster = i < 450;
     rushSeed.push({
       angle: rand() * Math.PI * 2,
-      rad: 0.15 + Math.pow(rand(), 1.4) * 4.4,
-      zOff: rand() * 16,
-      speed: 6.5 + rand() * 9.5,
+      rad: isCoreCluster ? 0.12 + Math.pow(rand(), 1.6) * 2.3 : 1.5 + rand() * 3.8,
+      zOff: rand() * 14,
+      speed: 5.8 + rand() * 8.5,
     });
-    rushSize[i] = 0.08 + Math.pow(rand(), 2.2) * 0.26;
+    rushSize[i] = 0.11 + Math.pow(rand(), 2.0) * 0.34;
   }
   const rushGeo = new THREE.BufferGeometry();
   rushGeo.setAttribute('position', new THREE.BufferAttribute(rushPos, 3));
@@ -142,8 +146,8 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 0.8);
-        gl_PointSize = clamp(aSize * 210.0 * uPixelRatio / dist, 1.5, 28.0);
-        vAlpha = smoothstep(18.0, 3.0, dist) * smoothstep(0.6, 2.2, dist);
+        gl_PointSize = clamp(aSize * 255.0 * uPixelRatio / dist, 2.2, 34.0);
+        vAlpha = smoothstep(18.0, 2.5, dist) * smoothstep(0.5, 2.0, dist);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -152,28 +156,28 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       varying float vAlpha;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.72, 0.88), vec3(1.0), tex.r);
-        gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
+        vec3 col = mix(vec3(1.0, 0.75, 0.90), vec3(1.0), tex.r);
+        gl_FragColor = vec4(col * 1.25, tex.a * vAlpha * uOpacity);
       }
     `,
   });
   const rushPoints = new THREE.Points(rushGeo, rushMat);
   group.add(rushPoints);
 
-  // ===== 4. 中心白色奇点星光 =====
+  // ===== 4. 中心白色奇点光球 =====
   const centerCoreMat = new THREE.SpriteMaterial({
-    map: flareTex,
-    color: 0xffeef8,
+    map: glowTex,
+    color: 0xffffff,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const centerCore = new THREE.Sprite(centerCoreMat);
-  centerCore.position.set(0, 0.15, -1.5);
+  centerCore.position.set(0, 0.12, -1.5);
   group.add(centerCore);
 
-  // ===== 5. 柔边高斯渐变有机波浪冲击波环（1.82s ~ 2.68s） =====
+  // ===== 5. 宽椭圆柔晕波浪冲击波光环（1.80s ~ 2.68s） =====
   const waveSegs = 140;
   const waveRibbonGeo = new THREE.BufferGeometry();
   const waveRibbonPos = new Float32Array((waveSegs + 1) * 2 * 3);
@@ -213,12 +217,12 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       uniform float uOpacity;
       varying vec2 vUv;
       void main() {
-        // 纤细锐利的半透明波浪光丝（严格对齐 pair_2.1.png 左图细腻波浪圈）
         float d = (vUv.y - 0.5) * 2.0;
-        float core = exp(-d * d * 42.0);
-        float halo = exp(-d * d * 5.5);
-        vec3 col = mix(vec3(0.92, 0.45, 0.72), vec3(1.0, 0.94, 0.98), core);
-        float alpha = (core * 0.72 + halo * 0.24) * uOpacity;
+        // 纤细柔白丝芯 + 宽幅玫瑰柔雾晕染（1:1 还原 audit_2.1.png 左图柔和发光光圈！）
+        float core = exp(-d * d * 28.0);
+        float halo = exp(-d * d * 3.2);
+        vec3 col = mix(vec3(0.94, 0.48, 0.76), vec3(1.0, 0.96, 0.99), core);
+        float alpha = (core * 0.78 + halo * 0.36) * uOpacity;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -226,68 +230,88 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   const waveTube = new THREE.Mesh(waveRibbonGeo, waveTubeMat);
   group.add(waveTube);
 
-  // ===== 6. 3D 高对比切面粉晶礼盒（左下角，深莓粉盒身 + 亮白棱边丝带） =====
+  // ===== 6. 镂空开口式 3D 冰晶礼盒（开盖后盒内深暗空腔 + 水平悬浮分离的盒盖，还原 audit_4.2.png！） =====
   const giftGroup = new THREE.Group();
-  const boxMat = new THREE.MeshStandardMaterial({
-    color: 0xd968a2,
-    emissive: 0x5c183c,
-    emissiveIntensity: 0.62,
-    roughness: 0.20,
-    metalness: 0.35,
+
+  const wallMat = createCrystalMaterial({
+    deepColor: 0x4d0d2e,
+    midColor: 0xd968a2,
+    rimColor: 0xffe4f3,
+    opacity: 0.94,
+    fresnelPower: 1.9,
+    fresnelStrength: 1.35,
+    specularStrength: 1.4,
+  });
+  const darkInsideMat = new THREE.MeshBasicMaterial({
+    color: 0x14030c,
     transparent: true,
     opacity: 0.95,
   });
   const ribMat = new THREE.MeshStandardMaterial({
-    color: 0xffeef7,
-    emissive: 0x9e547c,
-    emissiveIntensity: 0.42,
-    roughness: 0.15,
-    metalness: 0.65,
+    color: 0xfff4fa,
+    emissive: 0xc882a8,
+    emissiveIntensity: 0.58,
+    roughness: 0.14,
+    metalness: 0.55,
     transparent: true,
     opacity: 0.98,
   });
 
-  const boxBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.68), boxMat);
-  const ribA = new THREE.Mesh(new THREE.BoxGeometry(0.705, 0.58, 0.105), ribMat);
-  const ribB = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.58, 0.705), ribMat);
-  giftGroup.add(boxBody, ribA, ribB);
+  // 镂空盒身（4 面薄水晶侧壁 + 1 块底板 + 内部深暗衬底，打开盒盖后能清晰看到深色开口盒腔！）
+  const W = 0.68, H = 0.52, T = 0.045;
+  const frontW = new THREE.Mesh(new THREE.BoxGeometry(W, H, T), wallMat);
+  frontW.position.z = W * 0.5 - T * 0.5;
+  const backW = new THREE.Mesh(new THREE.BoxGeometry(W, H, T), wallMat);
+  backW.position.z = -W * 0.5 + T * 0.5;
+  const leftW = new THREE.Mesh(new THREE.BoxGeometry(T, H, W - T * 2), wallMat);
+  leftW.position.x = -W * 0.5 + T * 0.5;
+  const rightW = new THREE.Mesh(new THREE.BoxGeometry(T, H, W - T * 2), wallMat);
+  rightW.position.x = W * 0.5 - T * 0.5;
+  const innerFloor = new THREE.Mesh(new THREE.BoxGeometry(W - T * 1.8, H * 0.86, W - T * 1.8), darkInsideMat);
+  innerFloor.position.y = -0.03;
+  giftGroup.add(frontW, backW, leftW, rightW, innerFloor);
 
-  // 盒内发光星核（开盖时透出温暖白粉光）
-  const innerGlowMat = new THREE.SpriteMaterial({
-    map: glowTex,
-    color: 0xffe6f4,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const innerGlow = new THREE.Sprite(innerGlowMat);
-  innerGlow.position.set(0, 0.25, 0);
-  innerGlow.scale.set(1.2, 1.2, 1);
-  giftGroup.add(innerGlow);
+  // 盒身四面竖向银白丝带 + 盒口银白镶边
+  const vRib1 = new THREE.Mesh(new THREE.BoxGeometry(0.095, H + 0.01, T + 0.015), ribMat);
+  vRib1.position.z = W * 0.5 - T * 0.5;
+  const vRib2 = vRib1.clone();
+  vRib2.position.z = -W * 0.5 + T * 0.5;
+  const vRib3 = new THREE.Mesh(new THREE.BoxGeometry(T + 0.015, H + 0.01, 0.095), ribMat);
+  vRib3.position.x = -W * 0.5 + T * 0.5;
+  const vRib4 = vRib3.clone();
+  vRib4.position.x = W * 0.5 - T * 0.5;
 
-  const lidPivot = new THREE.Group();
-  lidPivot.position.set(0, 0.28, -0.35);
-  const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.14, 0.74), boxMat);
-  lidMesh.position.set(0, 0.07, 0.35);
-  const lidRibA = new THREE.Mesh(new THREE.BoxGeometry(0.765, 0.15, 0.115), ribMat);
-  lidRibA.position.set(0, 0.07, 0.35);
-  const lidRibB = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.15, 0.765), ribMat);
-  lidRibB.position.set(0, 0.07, 0.35);
+  // 盒口亮白边线（audit_4.2.png 左下角礼盒开口极其醒目的亮边结构）
+  const rimTopF = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.028, 0.03), ribMat);
+  rimTopF.position.set(0, H * 0.5, W * 0.5 - 0.01);
+  const rimTopB = rimTopF.clone();
+  rimTopB.position.set(0, H * 0.5, -W * 0.5 + 0.01);
+  const rimTopL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.028, W + 0.02), ribMat);
+  rimTopL.position.set(-W * 0.5 + 0.01, H * 0.5, 0);
+  const rimTopR = rimTopL.clone();
+  rimTopR.position.set(W * 0.5 - 0.01, H * 0.5, 0);
+  giftGroup.add(vRib1, vRib2, vRib3, vRib4, rimTopF, rimTopB, rimTopL, rimTopR);
 
-  const bowGeo = new THREE.TorusGeometry(0.13, 0.03, 10, 28);
+  // 独立悬浮盒盖组（openGift 时水平上浮并微偏右后方，与 audit_4.2.png 完全一致！）
+  const lidGroup = new THREE.Group();
+  lidGroup.position.set(0, H * 0.5 + 0.06, 0);
+  const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.12, 0.74), wallMat);
+  const lidRibA = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.13, 0.105), ribMat);
+  const lidRibB = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.13, 0.76), ribMat);
+
+  const bowGeo = new THREE.TorusGeometry(0.135, 0.028, 10, 28);
   const bow1 = new THREE.Mesh(bowGeo, ribMat);
-  bow1.position.set(-0.1, 0.2, 0.35);
-  bow1.rotation.set(0.3, 0.3, 0.5);
+  bow1.position.set(-0.11, 0.13, 0);
+  bow1.rotation.set(0.25, 0.3, 0.45);
   const bow2 = new THREE.Mesh(bowGeo, ribMat);
-  bow2.position.set(0.1, 0.2, 0.35);
-  bow2.rotation.set(0.3, -0.3, -0.5);
+  bow2.position.set(0.11, 0.13, 0);
+  bow2.rotation.set(0.25, -0.3, -0.45);
 
-  lidPivot.add(lidMesh, lidRibA, lidRibB, bow1, bow2);
-  giftGroup.add(lidPivot);
+  lidGroup.add(lidMesh, lidRibA, lidRibB, bow1, bow2);
+  giftGroup.add(lidGroup);
   group.add(giftGroup);
 
-  // 礼盒释放的星尘螺旋流
+  // 礼盒释放的星尘流
   const gDustCount = 340;
   const gDustPos = new Float32Array(gDustCount * 3);
   const gDustSeed = [];
@@ -328,56 +352,56 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
     // 2. 光速线
     const lineOp = smoothstep(1.2, 1.65, t) * (1.0 - smoothstep(2.75, 3.65, t));
     speedLines.visible = lineOp > 0.005;
-    lineMat.opacity = lineOp * 0.58;
+    lineMat.opacity = lineOp * 0.72;
     if (speedLines.visible) {
       const arr = lineGeo.attributes.position.array;
       for (let i = 0; i < lineCount; i++) {
         const b = lineBase[i];
-        const z = ((b.zOffset + t * b.speed) % 18) - 11;
+        const z = ((b.zOffset + t * b.speed) % 16) - 10;
         const x = Math.cos(b.angle) * b.radius;
-        const y = Math.sin(b.angle) * b.radius;
+        const y = Math.sin(b.angle) * b.radius * 0.85;
         arr[i * 6] = x;
         arr[i * 6 + 1] = y;
         arr[i * 6 + 2] = z;
-        arr[i * 6 + 3] = x * 1.05;
-        arr[i * 6 + 4] = y * 1.05;
+        arr[i * 6 + 3] = x * 1.08;
+        arr[i * 6 + 4] = y * 1.08;
         arr[i * 6 + 5] = z + b.len;
       }
       lineGeo.attributes.position.needsUpdate = true;
     }
 
-    // 3. 迎面飞掠星斑群
-    const rushOp = smoothstep(1.4, 1.9, t) * (1.0 - smoothstep(3.0, 3.9, t));
+    // 3. 中心密集喷涌星斑群
+    const rushOp = smoothstep(1.35, 1.85, t) * (1.0 - smoothstep(3.0, 3.9, t));
     rushPoints.visible = rushOp > 0.005;
-    rushMat.uniforms.uOpacity.value = rushOp * 0.92;
+    rushMat.uniforms.uOpacity.value = rushOp * 0.96;
     if (rushPoints.visible) {
       const rArr = rushGeo.attributes.position.array;
       for (let i = 0; i < rushCount; i++) {
         const s = rushSeed[i];
-        const z = ((s.zOff + t * s.speed) % 16) - 8;
-        const expand = 0.35 + ((z + 8) / 16) * 1.15;
-        rArr[i * 3] = Math.cos(s.angle) * s.rad * expand;
+        const z = ((s.zOff + t * s.speed) % 14) - 8;
+        const expand = 0.25 + ((z + 8) / 14) * 1.2;
+        rArr[i * 3] = Math.cos(s.angle) * s.rad * expand * 1.15;
         rArr[i * 3 + 1] = Math.sin(s.angle) * s.rad * expand * 0.85;
         rArr[i * 3 + 2] = z;
       }
       rushGeo.attributes.position.needsUpdate = true;
     }
 
-    // 4. 中心白色奇点
+    // 4. 中心圆润白色奇点光核
     const coreOp = smoothstep(1.45, 1.85, t) * (1.0 - smoothstep(2.9, 3.8, t));
     centerCore.visible = coreOp > 0.005;
-    centerCoreMat.opacity = coreOp * 0.88;
-    const cScale = 1.55 + 0.45 * Math.sin(t * 4.0) * coreOp;
-    centerCore.scale.set(cScale * 1.3, cScale, 1);
+    centerCoreMat.opacity = coreOp * 0.96;
+    const cScale = 1.25 + 0.25 * Math.sin(t * 4.0) * coreOp;
+    centerCore.scale.set(cScale, cScale, 1);
 
-    // 5. 柔边波浪冲击波光环
+    // 5. 宽椭圆柔晕波浪冲击波光环
     const wp = rangeProgress(t, 1.80, 2.68);
     const waveOp = smoothstep(0.0, 0.14, wp) * (1.0 - smoothstep(0.52, 1.0, wp));
     waveTube.visible = waveOp > 0.005;
     if (waveTube.visible) {
-      const rBase = 0.45 + easeOutCubic(wp) * 3.85;
+      const rBase = 0.55 + easeOutCubic(wp) * 4.35;
       const zPos = -0.8 + wp * 2.2;
-      const halfWidth = 0.13 + wp * 0.08;
+      const halfWidth = 0.24 + wp * 0.12;
       const rArr = waveRibbonGeo.attributes.position.array;
       for (let i = 0; i <= waveSegs; i++) {
         const a = (i / waveSegs) * Math.PI * 2;
@@ -389,45 +413,48 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
         const r = rBase * wobble;
         const ca = Math.cos(a);
         const sa = Math.sin(a);
-        rArr[i * 6] = ca * (r - halfWidth);
-        rArr[i * 6 + 1] = sa * (r - halfWidth) * 0.82;
+        // 1.18 : 0.78 宽椭圆比例，匹配 audit_2.1.png 左图横向舒展构图
+        rArr[i * 6] = ca * (r - halfWidth) * 1.16;
+        rArr[i * 6 + 1] = sa * (r - halfWidth) * 0.78;
         rArr[i * 6 + 2] = zPos;
-        rArr[i * 6 + 3] = ca * (r + halfWidth);
-        rArr[i * 6 + 4] = sa * (r + halfWidth) * 0.82;
+        rArr[i * 6 + 3] = ca * (r + halfWidth) * 1.16;
+        rArr[i * 6 + 4] = sa * (r + halfWidth) * 0.78;
         rArr[i * 6 + 5] = zPos;
       }
       waveRibbonGeo.attributes.position.needsUpdate = true;
       waveTubeMat.uniforms.uOpacity.value = waveOp * 0.95;
     }
 
-    // 6. 礼盒
+    // 6. 镂空礼盒与水平悬浮分离盒盖（完美对齐 audit_2.1 与 audit_4.2 左下角位置）
     const giftIn = easeOutQuart(rangeProgress(t, 1.65, 2.35));
-    const giftDissolve = rangeProgress(t, 5.3, 7.15);
-    const giftAlpha = smoothstep(1.65, 2.0, t) * (1.0 - smoothstep(0.25, 0.95, giftDissolve));
+    const giftMoveToCorner = easeInOutCubic(rangeProgress(t, 2.4, 4.0));
+    const giftDissolve = rangeProgress(t, 5.2, 6.8);
+    const giftAlpha = smoothstep(1.65, 2.0, t) * (1.0 - smoothstep(0.2, 0.95, giftDissolve));
     giftGroup.visible = giftAlpha > 0.005;
 
     if (giftGroup.visible) {
-      const gx = lerp(-1.2, -1.55, giftIn);
-      const gy = lerp(-3.8, -2.35, giftIn) + Math.sin(t * 2.2) * 0.04;
-      const gz = lerp(3.2, 1.5, giftIn);
+      const gx = lerp(lerp(-1.25, -1.48, giftIn), -1.85, giftMoveToCorner);
+      const gy = lerp(lerp(-3.6, -2.28, giftIn), -2.52, giftMoveToCorner) + Math.sin(t * 2.2) * 0.03;
+      const gz = lerp(2.8, 1.65, giftIn);
       giftGroup.position.set(gx, gy, gz);
 
       const shrink = 1.0 - easeInOutCubic(giftDissolve) * 0.85;
-      giftGroup.scale.setScalar(lerp(0.45, 0.72, giftIn) * shrink);
-      giftGroup.rotation.set(0.28, -0.48 + Math.sin(t * 0.9) * 0.14 + giftDissolve * 1.6, 0.06);
+      giftGroup.scale.setScalar(lerp(0.45, 0.68, giftIn) * shrink);
+      giftGroup.rotation.set(0.30, -0.52 + giftMoveToCorner * 0.18 + giftDissolve * 1.2, 0.04);
 
-      const openP = easeOutCubic(rangeProgress(t, 2.35, 3.25));
-      lidPivot.rotation.x = -openP * 1.12;
-      lidPivot.position.y = 0.28 + openP * 0.16;
+      // 盒盖水平脱开悬浮在开口右上方（1:1 还原 audit_4.2.png 左下角开盒姿态！）
+      const openP = easeOutCubic(rangeProgress(t, 2.45, 3.65));
+      lidGroup.position.set(openP * 0.22, H * 0.5 + 0.06 + openP * 0.42, -openP * 0.16);
+      lidGroup.rotation.set(-openP * 0.14, openP * 0.25, -openP * 0.08);
 
-      innerGlowMat.opacity = openP * giftAlpha * 0.65;
-      boxMat.opacity = giftAlpha * 0.95;
+      wallMat.uniforms.uOpacity.value = giftAlpha * 0.94;
+      darkInsideMat.opacity = giftAlpha * 0.95;
       ribMat.opacity = giftAlpha * 0.98;
     }
 
     // 7. 礼盒星尘流
     const burst1 = rangeProgress(t, 2.45, 4.4);
-    const burst2 = rangeProgress(t, 5.35, 7.5);
+    const burst2 = rangeProgress(t, 5.25, 7.3);
     const dustOp1 = smoothstep(0.0, 0.15, burst1) * (1.0 - smoothstep(0.55, 1.0, burst1));
     const dustOp2 = smoothstep(0.0, 0.15, burst2) * (1.0 - smoothstep(0.6, 1.0, burst2));
     const totalDustOp = Math.max(dustOp1, dustOp2);
@@ -437,8 +464,8 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
     if (gDustPoints.visible) {
       const p = burst2 > 0.001 ? burst2 : burst1;
       const arr = gDustGeo.attributes.position.array;
-      const ox = -1.72;
-      const oy = -2.35;
+      const ox = -1.78;
+      const oy = -2.42;
       const oz = 1.65;
       for (let i = 0; i < gDustCount; i++) {
         const s = gDustSeed[i];

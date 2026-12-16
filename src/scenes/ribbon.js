@@ -261,15 +261,15 @@ export function createRibbonScene(glowTex, flareTex) {
   group.add(headSprite);
 
   function update(t) {
-    const active = t >= 13.95;
+    const active = t >= 14.65;
     group.visible = active;
     if (!active) return;
 
-    const prog = easeInOutCubic(rangeProgress(t, 14.05, 15.78));
-    const fadeIn = smoothstep(14.0, 14.25, t);
+    // 精确同步原视频光带爬升时间轴：14.78s 起步 -> 15.4s 刚绕过右下腰（~34%）-> 16.32s 登顶化心！
+    const prog = easeInOutCubic(rangeProgress(t, 14.78, 16.32));
+    const fadeIn = smoothstep(14.70, 14.95, t);
 
-    // 保持经典构图相位稳定（仅做极微弱呼吸摆动，始终维持正面 3 道优雅 / 星河弧线！）
-    group.rotation.y = Math.sin((t - 14.0) * 0.35) * 0.06;
+    group.rotation.y = Math.sin((t - 14.7) * 0.35) * 0.05;
 
     silkMat.uniforms.uTime.value = t;
     silkMat.uniforms.uProgress.value = prog;
@@ -279,11 +279,11 @@ export function createRibbonScene(glowTex, flareTex) {
     dustMat.uniforms.uProgress.value = prog;
     dustMat.uniforms.uOpacity.value = fadeIn * 0.95;
 
-    const headOp = smoothstep(14.05, 14.25, t) * (1.0 - smoothstep(15.65, 16.15, t));
+    const headOp = smoothstep(14.75, 14.95, t) * (1.0 - smoothstep(16.18, 16.55, t));
     headSprite.visible = headOp > 0.01;
     if (headSprite.visible) {
       headSprite.position.copy(curve.getPointAt(prog));
-      headMat.opacity = headOp * 0.92;
+      headMat.opacity = headOp * 0.94;
     }
   }
 

@@ -1,86 +1,88 @@
 import * as THREE from 'three';
 import { createCrystalShardGeometry } from '../utils/textures.js';
+import { createCrystalMaterial } from '../utils/crystalMaterial.js';
 import { createRNG, easeInCubic, rangeProgress, smoothstep } from '../timeline.js';
 
 /**
- * 第一幕 V3（精确对齐 pair_0.5.png 左图）：穿越星门 crossGate(t)
- * - 宽幅椭圆透视（横向舒展铺满 16:9 画面）
- * - 2 层深莓果粉多轨扁平装甲水晶环（切面高对比反光 + 左右亮银白金属护甲弧段）
- * - 沿环簇状斜刺的锋利深粉三角晶簇（告别均匀齿轮感）
- * - 小巧精致的切面中心菱形粉钻 + 纤细水平拉丝星芒 + 伴星亮点
+ * 第一幕 V5（精细对齐 audit_0.5.png 左图）：穿越星门 crossGate(t)
+ * - 3 层同心嵌套的半透明 Fresnel 玫瑰玻璃装甲星环（边缘泛粉白荧光、内芯深玫瑰通透）
+ * - 左下与右侧醒目的拉丝银白弧形护甲片 + 紧贴外缘切向簇生的冰晶尖刺
+ * - 环绕星轨的气态粉紫星云拖尾与环上闪烁星斑
+ * - 内发光渐变中心菱形水晶核（中心白亮炽热、两端粉晶半透明）+ 柔光晕与伴星
  */
 export function createPortalScene(flareTex, glowTex) {
   const group = new THREE.Group();
   group.position.y = -0.02;
-  group.scale.set(1.18, 0.98, 1.0);
+  group.scale.set(1.20, 0.98, 1.0);
   const rand = createRNG(2002);
 
-  // 高对比切面粉晶材质（保留深暗玫瑰面与高亮镜面反差，不过曝泛白）
-  const ringBandMat = new THREE.MeshStandardMaterial({
-    color: 0xeb84ba,
-    emissive: 0x721c4a,
-    emissiveIntensity: 0.72,
-    roughness: 0.16,
-    metalness: 0.58,
-    flatShading: false,
-    transparent: true,
-    opacity: 0.95,
+  // 半透明 Fresnel 玻璃冰晶环材质（边缘高亮泛白粉，中心深莓红通透）
+  const glassRingMat = createCrystalMaterial({
+    deepColor: 0x2e051b,
+    midColor: 0xc94e8c,
+    rimColor: 0xffd8ee,
+    opacity: 0.90,
+    fresnelPower: 1.85,
+    fresnelStrength: 1.45,
+    specularStrength: 1.75,
   });
 
-  const darkTrackMat = new THREE.MeshStandardMaterial({
-    color: 0xb0427a,
-    emissive: 0x450b2a,
-    emissiveIntensity: 0.55,
-    roughness: 0.22,
-    metalness: 0.65,
-    transparent: true,
-    opacity: 0.92,
+  const subTrackMat = createCrystalMaterial({
+    deepColor: 0x1f0312,
+    midColor: 0x993068,
+    rimColor: 0xf7a8d4,
+    opacity: 0.85,
+    fresnelPower: 2.0,
+    fresnelStrength: 1.15,
+    specularStrength: 1.3,
   });
 
-  // 左右两侧醒目的银白反光护甲弧片（看原视频 f_01.png 左右两侧银白装甲块）
-  const silverPlateMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xd8a4c2,
-    emissiveIntensity: 0.88,
-    roughness: 0.10,
-    metalness: 0.85,
-    transparent: true,
-    opacity: 0.98,
+  // 左右两侧醒目的银白拉丝金属护甲片（audit_0.5.png 左图标志性细节）
+  const silverArmorMat = createCrystalMaterial({
+    deepColor: 0x7d586e,
+    midColor: 0xeae0e8,
+    rimColor: 0xffffff,
+    opacity: 0.96,
+    fresnelPower: 1.5,
+    fresnelStrength: 1.35,
+    specularStrength: 2.2,
   });
 
-  const thinGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xffb2dc,
+  const brightRimMat = new THREE.MeshBasicMaterial({
+    color: 0xffbde2,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.78,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
 
-  // 锋利深粉晶刺（簇状紧贴环带，切面分明）
-  const spikeGeo = createCrystalShardGeometry(0.14, 0.68, 4);
-  const spikeMat = new THREE.MeshStandardMaterial({
-    color: 0xf7a6d0,
-    emissive: 0x8c245c,
-    emissiveIntensity: 0.72,
-    roughness: 0.14,
-    metalness: 0.42,
-    flatShading: true,
-    transparent: true,
-    opacity: 0.96,
+  // 切向斜刺的半透明粉晶簇
+  const spikeGeo = createCrystalShardGeometry(0.13, 0.66, 5);
+  const spikeMat = createCrystalMaterial({
+    deepColor: 0x4a0b2d,
+    midColor: 0xe474ae,
+    rimColor: 0xffe4f4,
+    opacity: 0.92,
+    fresnelPower: 1.9,
+    fresnelStrength: 1.3,
+    specularStrength: 1.65,
+    frostTip: 0.42,
+    instanced: true,
   });
 
-  // 极克制的环周柔粉气晕
-  function createSubtleWisp(radius, width) {
-    const geo = new THREE.RingGeometry(radius - width, radius + width, 96, 1);
+  // 星环周围的气态星云丝带光晕
+  function createRingNebulaTrail(radius, width) {
+    const geo = new THREE.RingGeometry(radius - width, radius + width, 120, 2);
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       uniforms: {
+        uTime: { value: 0 },
         uInner: { value: radius - width },
         uOuter: { value: radius + width },
-        uOpacity: { value: 0.22 },
+        uOpacity: { value: 0.34 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vPos;
@@ -90,6 +92,7 @@ export function createPortalScene(flareTex, glowTex) {
         }
       `,
       fragmentShader: /* glsl */ `
+        uniform float uTime;
         uniform float uInner;
         uniform float uOuter;
         uniform float uOpacity;
@@ -98,18 +101,22 @@ export function createPortalScene(flareTex, glowTex) {
           float r = length(vPos);
           float mid = 0.5 * (uInner + uOuter);
           float hw = 0.5 * (uOuter - uInner);
-          float g = exp(-pow((r - mid) / (hw * 0.48), 2.0));
-          gl_FragColor = vec4(vec3(0.68, 0.14, 0.42), g * uOpacity);
+          float g = exp(-pow((r - mid) / (hw * 0.46), 2.0));
+          float ang = atan(vPos.y, vPos.x);
+          float swirl = 0.45 + 0.55 * sin(ang * 2.0 - uTime * 1.5 + cos(ang * 3.0));
+          vec3 col = mix(vec3(0.48, 0.08, 0.30), vec3(0.95, 0.48, 0.76), g * swirl);
+          gl_FragColor = vec4(col, g * swirl * uOpacity);
         }
       `,
     });
     return { mesh: new THREE.Mesh(geo, mat), mat };
   }
 
-  // 原视频是 2 个主复合宽环（外大环 + 内中环，各自包含多条平行断续弧轨）
+  // 外主环 + 中护甲环 + 内纤细导轨环（3 层立体同心结构，完全还原 audit_0.5.png 左图层次！）
   const ringConfigs = [
-    { radius: 4.52, tube: 0.14, tiltX: 0.76, tiltY: -0.12, tiltZ: 0.06, speed: 0.34, clusters: 12, zOff: 0.15 },
-    { radius: 3.45, tube: 0.11, tiltX: 0.74, tiltY: 0.08, tiltZ: -0.05, speed: -0.46, clusters: 10, zOff: -0.08 },
+    { radius: 4.55, tube: 0.145, tiltX: 0.74, tiltY: -0.14, tiltZ: 0.08, speed: 0.32, clusters: 12, zOff: 0.22, hasArmor: true },
+    { radius: 3.68, tube: 0.115, tiltX: 0.71, tiltY: 0.10, tiltZ: -0.06, speed: -0.44, clusters: 10, zOff: -0.05, hasArmor: true },
+    { radius: 2.92, tube: 0.055, tiltX: 0.73, tiltY: -0.06, tiltZ: 0.14, speed: 0.52, clusters: 6, zOff: -0.22, hasArmor: false },
   ];
 
   const ringGroups = [];
@@ -121,70 +128,68 @@ export function createPortalScene(flareTex, glowTex) {
     rg.position.z = cfg.zOff;
     rg.rotation.set(cfg.tiltX, cfg.tiltY, cfg.tiltZ);
 
-    const wisp = createSubtleWisp(cfg.radius, cfg.tube * 4.5);
+    const wisp = createRingNebulaTrail(cfg.radius, cfg.tube * 5.8);
     rg.add(wisp.mesh);
     wispMats.push(wisp.mat);
 
-    // 主扁平装甲分段弧（压扁 Z 轴使其呈宽幅扁带而非圆管）
-    const segs = 7;
+    const segs = cfg.hasArmor ? 7 : 5;
     for (let s = 0; s < segs; s++) {
-      const arc = (Math.PI * 2) / segs - 0.11;
+      const arc = (Math.PI * 2) / segs - 0.10;
       const baseAng = (s * Math.PI * 2) / segs;
 
       const mainArc = new THREE.Mesh(
-        new THREE.TorusGeometry(cfg.radius, cfg.tube, 8, 28, arc),
-        ringBandMat
+        new THREE.TorusGeometry(cfg.radius, cfg.tube, 10, 32, arc),
+        glassRingMat
       );
       mainArc.scale.set(1, 1, 0.42);
       mainArc.rotation.z = baseAng;
       rg.add(mainArc);
 
-      // 内外副深色机械轨
-      const subArc = new THREE.Mesh(
-        new THREE.TorusGeometry(cfg.radius - cfg.tube * 1.45, cfg.tube * 0.45, 6, 22, arc * 0.82),
-        darkTrackMat
-      );
-      subArc.scale.set(1, 1, 0.45);
-      subArc.rotation.z = baseAng + 0.06;
-      rg.add(subArc);
-
-      // 左右两侧醒目的银白装甲弧片
-      if (s === 0 || s === 3 || (rIdx === 0 && s === 5)) {
-        const plate = new THREE.Mesh(
-          new THREE.TorusGeometry(cfg.radius + cfg.tube * 0.25, cfg.tube * 0.78, 6, 20, arc * 0.46),
-          silverPlateMat
+      if (cfg.hasArmor) {
+        const subArc = new THREE.Mesh(
+          new THREE.TorusGeometry(cfg.radius - cfg.tube * 1.4, cfg.tube * 0.48, 8, 24, arc * 0.85),
+          subTrackMat
         );
-        plate.scale.set(1, 1, 0.36);
-        plate.rotation.z = baseAng + arc * 0.22;
-        rg.add(plate);
+        subArc.scale.set(1, 1, 0.44);
+        subArc.rotation.z = baseAng + 0.05;
+        rg.add(subArc);
+
+        // 在外环右侧与中环左下侧镶嵌宽幅银白高光装甲板
+        if ((rIdx === 0 && (s === 0 || s === 4)) || (rIdx === 1 && (s === 3 || s === 6))) {
+          const plate = new THREE.Mesh(
+            new THREE.TorusGeometry(cfg.radius + cfg.tube * 0.18, cfg.tube * 0.88, 8, 24, arc * 0.58),
+            silverArmorMat
+          );
+          plate.scale.set(1, 1, 0.38);
+          plate.rotation.z = baseAng + arc * 0.18;
+          rg.add(plate);
+        }
       }
     }
 
-    // 纤细高光边线
-    const rim1 = new THREE.Mesh(new THREE.TorusGeometry(cfg.radius + cfg.tube * 1.05, 0.016, 6, 120), thinGlowMat);
-    const rim2 = new THREE.Mesh(new THREE.TorusGeometry(cfg.radius - cfg.tube * 1.85, 0.013, 6, 120), thinGlowMat);
+    // 亮粉白内外导光细线
+    const rim1 = new THREE.Mesh(new THREE.TorusGeometry(cfg.radius + cfg.tube * 0.98, 0.017, 6, 128), brightRimMat);
+    const rim2 = new THREE.Mesh(new THREE.TorusGeometry(cfg.radius - cfg.tube * 1.05, 0.014, 6, 128), brightRimMat);
     rg.add(rim1, rim2);
 
-    // 簇状不对称分布的斜刺碎晶（每簇 3~4 枚大小错落的尖晶，紧贴环带切向）
-    const spikesPerCluster = 4;
+    const spikesPerCluster = cfg.hasArmor ? 4 : 2;
     const totalSpikes = cfg.clusters * spikesPerCluster;
     const spikes = new THREE.InstancedMesh(spikeGeo, spikeMat, totalSpikes);
     let idx = 0;
     for (let c = 0; c < cfg.clusters; c++) {
-      const clusterAng = (c / cfg.clusters) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+      const clusterAng = (c / cfg.clusters) * Math.PI * 2 + (rand() - 0.5) * 0.32;
       for (let k = 0; k < spikesPerCluster; k++) {
         const ang = clusterAng + (k - 1.5) * 0.055 + (rand() - 0.5) * 0.03;
-        const rOff = cfg.radius + (rand() - 0.38) * cfg.tube * 2.6;
-        const zOff = (rand() - 0.5) * 0.16;
+        const rOff = cfg.radius + (rand() - 0.36) * cfg.tube * 2.5;
+        const zOff = (rand() - 0.5) * 0.15;
         dummy.position.set(Math.cos(ang) * rOff, Math.sin(ang) * rOff, zOff);
-        // 顺着环带略微向外斜刺，而非垂直 90 度辐射
         dummy.rotation.set(
-          (rand() - 0.5) * 0.45,
-          (rand() - 0.5) * 0.45,
-          ang + 0.38 + (rand() - 0.5) * 0.42
+          (rand() - 0.5) * 0.42,
+          (rand() - 0.5) * 0.42,
+          ang + 0.36 + (rand() - 0.5) * 0.38
         );
-        const sc = (0.48 + rand() * 0.82) * (k === 1 ? 1.25 : 0.85);
-        dummy.scale.set(sc * 0.85, sc * 1.15, sc * 0.65);
+        const sc = (0.46 + rand() * 0.78) * (k === 1 ? 1.25 : 0.82);
+        dummy.scale.set(sc * 0.85, sc * 1.18, sc * 0.65);
         dummy.updateMatrix();
         spikes.setMatrixAt(idx++, dummy.matrix);
       }
@@ -196,69 +201,107 @@ export function createPortalScene(flareTex, glowTex) {
     ringGroups.push({ group: rg, cfg });
   });
 
-  // 中心精致切面菱形粉钻（尺寸严格匹配 pair_0.5.png 左图的小巧比例）
-  const coreGeo = createCrystalShardGeometry(0.16, 0.92, 4);
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: 0xffd2ea,
-    emissive: 0xd45898,
-    emissiveIntensity: 1.05,
-    roughness: 0.08,
-    metalness: 0.45,
-    flatShading: true,
+  // 中心内发光渐变菱形粉钻（腰部炽白发光、上下尖锥半透明玫瑰粉，与 audit_0.5.png 左图完全一致！）
+  const coreGeo = createCrystalShardGeometry(0.165, 0.96, 5);
+  const coreMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.98,
+    uniforms: {
+      uOpacity: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalW;
+      varying vec3 vLocalPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec3 vNormalW;
+      varying vec3 vLocalPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 N = normalize(vNormalW);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(vec3(0.6, 0.5, 0.8));
+        float diff = max(dot(N, L), 0.0);
+        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 28.0);
+        // 中心腰部炽热白粉光核，向两端尖端过渡为半透明深樱花粉
+        float centerHot = exp(-pow(vLocalPos.y * 3.1, 2.0));
+        vec3 tipCol = mix(vec3(0.45, 0.10, 0.28), vec3(0.92, 0.52, 0.74), diff);
+        vec3 col = mix(tipCol, vec3(1.0, 0.94, 0.98) * 1.45, centerHot * 0.85) + spec * 0.7;
+        gl_FragColor = vec4(col, uOpacity * (0.86 + centerHot * 0.14));
+      }
+    `,
   });
   const coreCrystal = new THREE.Mesh(coreGeo, coreMat);
-  // 还原原视频中心水晶约 12° 的优雅右倾角
   coreCrystal.rotation.z = -0.18;
   group.add(coreCrystal);
 
+  // 中心柔和圆晕 + 纤细水平拉丝星芒
+  const coreGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xffb8e0,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coreGlow = new THREE.Sprite(coreGlowMat);
+  coreGlow.scale.set(1.35, 1.35, 1);
+  group.add(coreGlow);
+
   const coreFlareMat = new THREE.SpriteMaterial({
     map: flareTex,
-    color: 0xffcce6,
+    color: 0xffd6ec,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.72,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const coreFlare = new THREE.Sprite(coreFlareMat);
-  coreFlare.scale.set(2.4, 0.72, 1);
+  coreFlare.scale.set(2.8, 0.65, 1);
   group.add(coreFlare);
 
   const orbiterMat = new THREE.SpriteMaterial({
     map: glowTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.90,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const orbiter = new THREE.Sprite(orbiterMat);
-  orbiter.scale.set(0.28, 0.28, 1);
+  orbiter.scale.set(0.26, 0.26, 1);
   group.add(orbiter);
 
-  // 环带附近散落的闪烁微星点
-  const dustCount = 260;
-  const dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) {
+  // 贴附在星环轨道上的璀璨光斑亮点（还原原视频环带上的白色发光星珠！）
+  const ringGemCount = 56;
+  const ringGemPos = new Float32Array(ringGemCount * 3);
+  for (let i = 0; i < ringGemCount; i++) {
     const a = rand() * Math.PI * 2;
-    const r = 2.4 + rand() * 2.8;
-    dustPos[i * 3] = Math.cos(a) * r;
-    dustPos[i * 3 + 1] = Math.sin(a) * r * 0.68;
-    dustPos[i * 3 + 2] = (rand() - 0.5) * 1.8;
+    const r = (i % 2 === 0 ? 4.55 : 3.68) + (rand() - 0.5) * 0.35;
+    ringGemPos[i * 3] = Math.cos(a) * r;
+    ringGemPos[i * 3 + 1] = Math.sin(a) * r * 0.68;
+    ringGemPos[i * 3 + 2] = (rand() - 0.5) * 0.8;
   }
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({
+  const ringGemGeo = new THREE.BufferGeometry();
+  ringGemGeo.setAttribute('position', new THREE.BufferAttribute(ringGemPos, 3));
+  const ringGemMat = new THREE.PointsMaterial({
     map: glowTex,
-    color: 0xfff0f8,
-    size: 0.24,
+    color: 0xffffff,
+    size: 0.32,
     transparent: true,
     opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  group.add(new THREE.Points(dustGeo, dustMat));
+  group.add(new THREE.Points(ringGemGeo, ringGemMat));
 
   function update(t) {
     const visible = t < 2.0;
@@ -275,27 +318,29 @@ export function createPortalScene(flareTex, glowTex) {
     });
 
     wispMats.forEach((m) => {
-      m.uniforms.uOpacity.value = 0.22 * fadeOut;
+      m.uniforms.uTime.value = t;
+      m.uniforms.uOpacity.value = 0.34 * fadeOut;
     });
 
     coreCrystal.rotation.y = t * 1.35;
     const coreFade = 1.0 - smoothstep(1.35, 1.72, t);
     coreCrystal.visible = coreFade > 0.01;
-    coreMat.opacity = coreFade * 0.98;
+    coreMat.uniforms.uOpacity.value = coreFade;
 
     const pulse = 1.0 + 0.12 * Math.sin(t * 5.0);
-    coreFlare.scale.set(2.4 * pulse, 0.72 * pulse, 1);
-    coreFlareMat.opacity = coreFade * 0.68;
+    coreFlare.scale.set(2.8 * pulse, 0.65 * pulse, 1);
+    coreFlareMat.opacity = coreFade * 0.72;
+    coreGlowMat.opacity = coreFade * 0.62;
 
     orbiter.position.set(0.24 * Math.cos(t * 2.4), -0.04 + 0.12 * Math.sin(t * 2.4), 0.2);
-    orbiterMat.opacity = coreFade * 0.88;
+    orbiterMat.opacity = coreFade * 0.90;
 
-    ringBandMat.opacity = 0.95 * fadeOut;
-    darkTrackMat.opacity = 0.92 * fadeOut;
-    silverPlateMat.opacity = 0.96 * fadeOut;
-    spikeMat.opacity = 0.96 * fadeOut;
-    thinGlowMat.opacity = 0.52 * fadeOut;
-    dustMat.opacity = 0.82 * fadeOut;
+    glassRingMat.uniforms.uOpacity.value = 0.90 * fadeOut;
+    subTrackMat.uniforms.uOpacity.value = 0.85 * fadeOut;
+    silverArmorMat.uniforms.uOpacity.value = 0.96 * fadeOut;
+    spikeMat.uniforms.uOpacity.value = 0.92 * fadeOut;
+    brightRimMat.opacity = 0.78 * fadeOut;
+    ringGemMat.opacity = 0.92 * fadeOut;
   }
 
   return { group, update };

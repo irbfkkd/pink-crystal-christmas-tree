@@ -1,18 +1,25 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { TREE_METRICS } from './tree.js';
-import { clamp, createRNG, easeOutCubic, rangeProgress, smoothstep } from '../timeline.js';
+import { createRNG, easeOutCubic, rangeProgress, smoothstep } from '../timeline.js';
 
 /**
- * 第六幕 V2（15.65s ~ 21.5s+）：
- * - 点亮心冠 lightHeart(t)：由两侧对称向上渐进绘出纤巧晶丝与 1600 颗编织星尘心冠
- * - 树顶的心跳 pulseHeart(t)：18.8s 起持续双搏心跳，并伴随向外荡开的极淡心形星尘涟漪
+ * 第六幕 V5（1:1 对齐 v4_macro_comparison 左图单层柔绒星尘心冠）：
+ * - 彻底消除内外双层镂空夹缝！采用单条柔和羽化光丝 + 2600 颗正态高斯聚簇星尘笔刷绘出浑然一体的毛绒发光心冠
+ * - 还原原视频心凹下方两瓣内卷交汇处的柔和粉白竖向心蕊光晕
+ * - 时间轴严格同步于 16.12s（光带抵达树尖瞬间对称向上点亮）
  */
 export function createHeartScene(glowTex, flareTex) {
   const group = new THREE.Group();
   const rand = createRNG(6006);
 
-  // 紧坐于树尖（心底微嵌于树顶，使树尖星尘自然伸入心腔下部，完全对齐 macro_tree_20.5 左图！）
+  // 高斯随机数（Box-Muller），使星尘围绕心形曲线呈中心最密、向外柔滑渐隐的自然毛绒过渡（零夹缝！）
+  function randGaussian() {
+    const u1 = Math.max(1e-6, rand());
+    const u2 = rand();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  }
+
   group.position.set(0, TREE_METRICS.topY + 0.30, 0);
 
   function sampleHeart(u) {
@@ -25,91 +32,76 @@ export function createHeartScene(glowTex, flareTex) {
   }
 
   const curvePts = [];
-  const N = 140;
+  const N = 160;
   for (let i = 0; i <= N; i++) {
     curvePts.push(sampleHeart(i / N));
   }
   const heartCurve = new THREE.CatmullRomCurve3(curvePts, true);
 
-  // 1. 纤巧冰丝核心管 + 柔光外晕管（支持由底部尖端向两侧渐进点亮）
-  function createHeartTube(radius, colHex, maxAlpha) {
-    const geo = new THREE.TubeGeometry(heartCurve, 160, radius, 8, true);
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uColor: { value: new THREE.Color(colHex) },
-        uDraw: { value: 0 },
-        uOpacity: { value: 0 },
-        uMaxAlpha: { value: maxAlpha },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        uniform float uDraw;
-        uniform float uOpacity;
-        uniform float uMaxAlpha;
-        varying vec2 vUv;
-        void main() {
-          // 从底部尖端（u=0 与 u=1）对称向顶部心凹（u=0.5）攀升点亮
-          float distFromBottom = min(vUv.x, 1.0 - vUv.x) * 2.0; // 0=底尖, 1=顶凹
-          if (distFromBottom > uDraw) discard;
-          float tipBright = 1.25 + 0.65 * exp(-pow((uDraw - distFromBottom) * 12.0, 2.0));
-          float radial = sin(vUv.y * 3.1415926);
-          gl_FragColor = vec4(uColor * tipBright, pow(radial, 1.25) * uMaxAlpha * uOpacity);
-        }
-      `,
-    });
-    return { mesh: new THREE.Mesh(geo, mat), mat };
-  }
+  // 1. 单层柔雾丝芯（高斯径向衰减，不产生生硬管壁边缘）
+  const softTubeGeo = new THREE.TubeGeometry(heartCurve, 160, 0.048, 10, true);
+  const softTubeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uDraw: { value: 0 },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      void main() {
+        vUv = uv;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uDraw;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      void main() {
+        float distFromBottom = min(vUv.x, 1.0 - vUv.x) * 2.0;
+        if (distFromBottom > uDraw) discard;
+        // 越靠近管中心（法线正对相机 vNormalV.z -> 1）越柔和明亮，边缘平方平滑归零
+        float centerFactor = pow(abs(vNormalV.z), 2.4);
+        float tipBoost = 1.0 + 0.65 * exp(-pow((uDraw - distFromBottom) * 10.0, 2.0));
+        vec3 col = mix(vec3(1.0, 0.68, 0.88), vec3(1.0, 0.97, 1.0), centerFactor);
+        gl_FragColor = vec4(col * tipBoost, centerFactor * 0.58 * uOpacity);
+      }
+    `,
+  });
+  group.add(new THREE.Mesh(softTubeGeo, softTubeMat));
 
-  const coreTube = createHeartTube(0.030, 0xfff8fc, 1.0);
-  const haloTube = createHeartTube(0.076, 0xff9ad0, 0.58);
-  group.add(coreTube.mesh, haloTube.mesh);
-
-  // 2. 1600 颗编织星尘心冠粒子（紧贴轮廓闪烁 + 内部薄纱微尘）
-  const pCount = Math.floor(1600 * CONFIG.particleScale);
+  // 2. 2600 颗高斯聚簇柔绒星尘心冠（中心白粉密集，外围柔和粉雾散开，与原视频毛绒光圈质感一致！）
+  const pCount = Math.floor(2600 * CONFIG.particleScale);
   const pPos = new Float32Array(pCount * 3);
-  const pDist = new Float32Array(pCount); // 0=底尖, 1=顶凹
+  const pDist = new Float32Array(pCount);
   const pSize = new Float32Array(pCount);
   const pPhase = new Float32Array(pCount);
 
   for (let i = 0; i < pCount; i++) {
-    const u = rand();
-    const pt = sampleHeart(u);
-    const distFromBottom = Math.min(u, 1.0 - u) * 2.0;
-
-    const mode = rand();
-    if (mode < 0.72) {
-      // 轮廓紧密编织冰晶星尘
-      const jitter = 0.045;
-      pPos[i * 3] = pt.x + (rand() - 0.5) * jitter * 2.0;
-      pPos[i * 3 + 1] = pt.y + (rand() - 0.5) * jitter * 2.0;
-      pPos[i * 3 + 2] = (rand() - 0.5) * 0.11;
-      pSize[i] = 0.038 + Math.pow(rand(), 2.2) * 0.095;
-    } else if (mode < 0.90) {
-      // 外圈柔和粉雾星晕
-      const expand = 1.04 + rand() * 0.18;
-      pPos[i * 3] = pt.x * expand + (rand() - 0.5) * 0.06;
-      pPos[i * 3 + 1] = pt.y * expand + (rand() - 0.5) * 0.06;
-      pPos[i * 3 + 2] = (rand() - 0.5) * 0.18;
-      pSize[i] = 0.05 + rand() * 0.09;
+    const isCleftBud = i < Math.floor(pCount * 0.14);
+    if (isCleftBud) {
+      // 还原原视频心凹与底尖之间的竖向柔和星尘心蕊（连接心凹与底部树尖！）
+      const v = rand();
+      pPos[i * 3] = randGaussian() * 0.045;
+      pPos[i * 3 + 1] = -0.26 + v * 0.44 + randGaussian() * 0.03;
+      pPos[i * 3 + 2] = randGaussian() * 0.045;
+      pDist[i] = 0.25 + v * 0.75;
+      pSize[i] = 0.045 + rand() * 0.085;
     } else {
-      // 心腔内极淡微尘，保持中心通透暗空对比
-      const shrink = 0.35 + rand() * 0.55;
-      pPos[i * 3] = pt.x * shrink;
-      pPos[i * 3 + 1] = pt.y * shrink;
-      pPos[i * 3 + 2] = (rand() - 0.5) * 0.14;
-      pSize[i] = 0.028 + rand() * 0.05;
+      const u = rand();
+      const pt = sampleHeart(u);
+      const sigma = 0.034;
+      pPos[i * 3] = pt.x + randGaussian() * sigma;
+      pPos[i * 3 + 1] = pt.y + randGaussian() * sigma;
+      pPos[i * 3 + 2] = randGaussian() * 0.045;
+      pDist[i] = Math.min(u, 1.0 - u) * 2.0;
+      pSize[i] = 0.038 + Math.pow(rand(), 2.0) * 0.095;
     }
-    pDist[i] = distFromBottom;
     pPhase[i] = rand() * Math.PI * 2;
   }
 
@@ -129,7 +121,6 @@ export function createHeartScene(glowTex, flareTex) {
       uOpacity: { value: 0 },
       uPulse: { value: 0 },
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
-      uMap: { value: glowTex },
     },
     vertexShader: /* glsl */ `
       attribute float aDist;
@@ -143,45 +134,43 @@ export function createHeartScene(glowTex, flareTex) {
 
       void main() {
         float vis = smoothstep(aDist - 0.03, aDist + 0.05, uDraw);
-        vec3 p = position * (1.0 + uPulse * 0.065);
+        vec3 p = position * (1.0 + uPulse * 0.075);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        float twinkle = 0.55 + 0.45 * sin(uTime * 4.5 + aPhase);
-        gl_PointSize = clamp(aSize * (1.0 + uPulse * 0.32) * 215.0 * uPixelRatio / max(-mv.z, 1.0), 1.2, 20.0);
+        float twinkle = 0.55 + 0.45 * sin(uTime * 4.2 + aPhase);
+        gl_PointSize = clamp(aSize * (1.0 + uPulse * 0.30) * 230.0 * uPixelRatio / max(-mv.z, 1.0), 1.4, 20.0);
         vAlpha = vis * twinkle;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vAlpha;
       void main() {
         if (vAlpha < 0.01) discard;
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(1.0, 0.80, 0.94), vec3(1.0, 0.99, 1.0), tex.r);
-        gl_FragColor = vec4(col * 1.65, tex.a * vAlpha * uOpacity);
+        vec2 c = (gl_PointCoord - 0.5) * 2.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        float core = exp(-r2 * 6.5);
+        float halo = exp(-r2 * 2.2) * 0.38;
+        vec3 col = mix(vec3(1.0, 0.74, 0.91), vec3(1.0, 0.99, 1.0), core);
+        gl_FragColor = vec4(col * 1.35, (core + halo) * vAlpha * uOpacity * 0.72);
       }
     `,
   });
   group.add(new THREE.Points(pGeo, pMat));
 
-  // 3. 心跳向外荡开的轻盈心形星尘涟漪圈（pulseHeart 专属细节）
-  const rippleTube = createHeartTube(0.012, 0xffb8e0, 0.45);
-  rippleTube.mat.uniforms.uDraw.value = 1.0;
-  group.add(rippleTube.mesh);
-
-  // 4. 柔和心芯粉白光苞（还原 macro_tree_20.5 左图心形内部下方与树尖交汇处的柔和明亮竖向光晕！）
+  // 3. 心腔柔和玫瑰光晕与点燃闪光
   const centerGlowMat = new THREE.SpriteMaterial({
     map: glowTex,
-    color: 0xffcce6,
+    color: 0xffb8e0,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const centerGlow = new THREE.Sprite(centerGlowMat);
-  centerGlow.position.set(0, -0.05, 0);
-  centerGlow.scale.set(1.25, 1.35, 1);
+  centerGlow.position.set(0, -0.02, 0);
+  centerGlow.scale.set(1.35, 1.25, 1);
   group.add(centerGlow);
 
   const igniteFlareMat = new THREE.SpriteMaterial({
@@ -193,7 +182,7 @@ export function createHeartScene(glowTex, flareTex) {
     depthWrite: false,
   });
   const igniteFlare = new THREE.Sprite(igniteFlareMat);
-  igniteFlare.scale.set(2.4, 1.8, 1);
+  igniteFlare.scale.set(2.2, 1.6, 1);
   group.add(igniteFlare);
 
   const BEAT_PERIOD = 1.18;
@@ -201,43 +190,36 @@ export function createHeartScene(glowTex, flareTex) {
     const phase = (dt % BEAT_PERIOD) / BEAT_PERIOD;
     const beat1 = Math.exp(-Math.pow((phase - 0.12) / 0.06, 2));
     const beat2 = 0.60 * Math.exp(-Math.pow((phase - 0.28) / 0.072, 2));
-    return { pulse: beat1 + beat2, phase };
+    return beat1 + beat2;
   }
 
   function update(t) {
-    const active = t >= 15.6;
+    const active = t >= 16.05;
     group.visible = active;
     if (!active) return;
 
-    const drawProg = easeOutCubic(rangeProgress(t, 15.65, 16.48));
+    const drawProg = easeOutCubic(rangeProgress(t, 16.10, 16.88));
     const beatWeight = smoothstep(18.6, 19.2, t);
-    const { pulse, phase } = heartbeat(Math.max(0, t - 18.6));
-    const p = beatWeight * pulse;
+    const p = beatWeight * heartbeat(Math.max(0, t - 18.6));
 
-    const s = (0.55 + 0.45 * drawProg) * (1.0 + p * 0.095);
+    const s = (0.62 + 0.38 * drawProg) * (1.0 + p * 0.09);
     group.scale.setScalar(s);
-    group.rotation.y = Math.sin(t * 0.65) * 0.12;
+    group.rotation.y = Math.sin(t * 0.65) * 0.10;
 
-    coreTube.mat.uniforms.uDraw.value = drawProg;
-    coreTube.mat.uniforms.uOpacity.value = 0.85 + p * 0.15;
-
-    haloTube.mat.uniforms.uDraw.value = drawProg;
-    haloTube.mat.uniforms.uOpacity.value = 0.72 + p * 0.45;
+    softTubeMat.uniforms.uDraw.value = drawProg;
+    softTubeMat.uniforms.uOpacity.value = 0.88 + p * 0.22;
 
     pMat.uniforms.uTime.value = t;
     pMat.uniforms.uDraw.value = drawProg;
-    pMat.uniforms.uOpacity.value = 0.95;
+    pMat.uniforms.uOpacity.value = 0.95 + p * 0.15;
     pMat.uniforms.uPulse.value = p;
 
-    // 心跳仅做柔和缩放与辉光呼吸（去掉外扩细丝圈，避免在静态帧出现多余外框线）
-    rippleTube.mesh.visible = false;
+    centerGlowMat.opacity = drawProg * (0.42 + p * 0.28);
+    centerGlow.scale.set(1.35 + p * 0.36, 1.25 + p * 0.34, 1);
 
-    centerGlowMat.opacity = drawProg * (0.46 + p * 0.28);
-    centerGlow.scale.set(1.25 + p * 0.35, 1.35 + p * 0.38, 1);
-
-    const flash = smoothstep(15.65, 15.88, t) * (1.0 - smoothstep(15.92, 16.6, t));
+    const flash = smoothstep(16.08, 16.28, t) * (1.0 - smoothstep(16.32, 16.95, t));
     igniteFlare.visible = flash > 0.01;
-    igniteFlareMat.opacity = flash * 0.85;
+    igniteFlareMat.opacity = flash * 0.82;
   }
 
   return { group, update };

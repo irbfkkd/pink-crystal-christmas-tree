@@ -62,9 +62,9 @@ composer.addPass(new RenderPass(scene, camera));
 
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.46,  // strength：克制而通透的辉光
-  0.38,  // radius：紧致不糊成白雾
-  0.64   // threshold：仅高亮晶尖、光带、冲击波发光
+  0.50,  // strength：柔和梦幻玫瑰柔光
+  0.48,  // radius：温润扩散不发硬
+  0.58   // threshold
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
@@ -98,13 +98,11 @@ const CinemaGradeShader = {
       float b = texture2D(tDiffuse, vUv - offset * 0.85).b;
       vec3 col = vec3(r, g, b);
 
-      // 压实暗部黑位，保持原视频深邃夜空对比度
-      col = max(col - 0.004, 0.0);
-
+      // 保留午夜紫梅天幕与极光暗部层次（不暴力截断黑位）
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(1.03, 0.95, 0.99), smoothstep(0.4, 0.95, luma) * 0.45);
+      col = mix(col, col * vec3(1.03, 0.95, 0.99), smoothstep(0.35, 0.95, luma) * 0.50);
 
-      float vig = 1.0 - r2 * uVignette * 2.0;
+      float vig = 1.0 - r2 * uVignette * 1.65;
       col *= clamp(vig, 0.0, 1.0);
 
       gl_FragColor = vec4(col, 1.0);
@@ -144,7 +142,7 @@ function updateCamera(t) {
   const baseY = isPortrait ? -0.35 : 0.18;
 
   // 原视频在 14.5s 后树中心位于画面约 47% 宽度处（轻微偏左，右侧留给祝福语）
-  const wishShift = isPortrait ? 0 : easeInOutCubic(rangeProgress(t, 14.5, 16.5)) * 0.34;
+  const wishShift = isPortrait ? 0 : easeInOutCubic(rangeProgress(t, 14.8, 16.6)) * 0.34;
 
   const burstPulse = smoothstep(8.75, 9.0, t) * (1.0 - smoothstep(9.0, 11.4, t));
   const shakeAmt = smoothstep(8.8, 8.95, t) * (1.0 - smoothstep(8.95, 9.45, t)) * 0.10;

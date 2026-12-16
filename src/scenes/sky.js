@@ -63,18 +63,20 @@ export function createSkyScene(glowTex, petalTex) {
       void main() {
         vec2 uv = vUv;
 
-        // 精确还原原视频左中上方（代码面板下方）与右上方那条弧形暗紫红极光带
-        float curve = 0.60 + 0.08 * sin(uv.x * 5.2 - 1.2 + uTime * 0.12) + 0.03 * cos(uv.x * 11.0 - uTime * 0.08);
-        float ribbonBand = exp(-pow((uv.y - curve) * 8.5, 2.0));
-        // 左侧（uv.x 0.05..0.38）与右侧（0.65..0.95）明显，中间树后自然收暗
-        float sideMask = smoothstep(0.48, 0.22, uv.x) * 0.95 + smoothstep(0.56, 0.82, uv.x) * 0.55;
+        // 还原原视频午夜紫梅天幕（#09020e）与左上方代码面板下那道清晰的暗紫红极光弧带！
+        float curve1 = 0.56 + 0.085 * sin(uv.x * 6.5 - 0.6 + uTime * 0.12) + 0.03 * cos(uv.x * 13.0 - uTime * 0.08);
+        float ribbonLeft = exp(-pow((uv.y - curve1) * 10.5, 2.0)) * smoothstep(0.45, 0.16, uv.x);
 
-        float n = fbm(vec2(uv.x * 3.8 + uTime * 0.03, uv.y * 3.2 - uTime * 0.02));
-        vec3 colDeep = vec3(0.001, 0.0002, 0.0022);
-        vec3 colAurora = mix(vec3(0.045, 0.004, 0.034), vec3(0.095, 0.010, 0.058), n);
+        float curve2 = 0.64 + 0.06 * cos(uv.x * 5.2 + uTime * 0.10);
+        float ribbonRight = exp(-pow((uv.y - curve2) * 7.5, 2.0)) * smoothstep(0.55, 0.84, uv.x) * 0.55;
 
-        float horizonFade = smoothstep(0.36, 0.52, uv.y) * smoothstep(0.96, 0.74, uv.y);
-        vec3 col = colDeep + colAurora * ribbonBand * sideMask * horizonFade * uIntensity;
+        float n = fbm(vec2(uv.x * 4.0 + uTime * 0.03, uv.y * 3.4 - uTime * 0.02));
+        // 温润的午夜深紫梅底色（告别死黑 RGB(0,0,0)！）
+        vec3 colSky = mix(vec3(0.0022, 0.0005, 0.0038), vec3(0.0065, 0.0014, 0.0095), smoothstep(0.22, 0.78, uv.y));
+        vec3 colAurora = mix(vec3(0.052, 0.005, 0.038), vec3(0.115, 0.012, 0.072), n);
+
+        float horizonFade = smoothstep(0.32, 0.48, uv.y) * smoothstep(0.96, 0.74, uv.y);
+        vec3 col = colSky + colAurora * (ribbonLeft * 1.15 + ribbonRight) * horizonFade * uIntensity;
 
         gl_FragColor = vec4(col, 1.0);
       }

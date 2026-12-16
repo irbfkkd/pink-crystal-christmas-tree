@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { createCrystalShardGeometry, createPineSprigGeometry } from '../utils/textures.js';
+import { createCrystalMaterial } from '../utils/crystalMaterial.js';
 import {
   clamp,
   createRNG,
@@ -106,6 +107,56 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   if (sprigs.instanceColor) sprigs.instanceColor.needsUpdate = true;
   group.add(sprigs);
 
+  // ===== 1.5 树冠内部丝绒柔粉次表面底晕（280 团柔和玫瑰光雾，消除松针间干瘪黑孔，赋予原视频温润绒感！） =====
+  const tuftGlowPos = new Float32Array(tuftCount * 3);
+  const tuftGlowSize = new Float32Array(tuftCount);
+  for (let i = 0; i < tuftCount; i++) {
+    const tf = tufts[i];
+    const r = tf.len * 0.52;
+    tuftGlowPos[i * 3] = Math.cos(tf.azimuth) * r;
+    tuftGlowPos[i * 3 + 1] = tf.y0 - tf.droop * 0.45;
+    tuftGlowPos[i * 3 + 2] = Math.sin(tf.azimuth) * r;
+    tuftGlowSize[i] = (0.62 + rand() * 0.35) * (1.15 - tf.u * 0.52);
+  }
+  const tuftGlowGeo = new THREE.BufferGeometry();
+  tuftGlowGeo.setAttribute('position', new THREE.BufferAttribute(tuftGlowPos, 3));
+  tuftGlowGeo.setAttribute('aSize', new THREE.BufferAttribute(tuftGlowSize, 1));
+  const tuftGlowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uMap: { value: mistTex },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uOpacity: { value: 0 },
+      uCharge: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * 215.0 * uPixelRatio / max(-mv.z, 1.2), 6.0, 68.0);
+        vAlpha = 0.115;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      uniform float uCharge;
+      varying float vAlpha;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        vec3 col = mix(vec3(0.82, 0.30, 0.56), vec3(1.0, 0.85, 0.94), uCharge * 0.85);
+        gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
+      }
+    `,
+  });
+  const tuftGlowPoints = new THREE.Points(tuftGlowGeo, tuftGlowMat);
+  group.add(tuftGlowPoints);
+
   // ===== 2. 38000 颗高锐度独立碎钻微粒（颗粒清脆分明，绝不糊成白雾棉花！） =====
   const pCount = Math.floor(38000 * CONFIG.particleScale);
   const treePos = new Float32Array(pCount * 3);
@@ -169,8 +220,8 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
     const sPhi = Math.acos(2 * rand() - 1);
     const sTheta = rand() * Math.PI * 2;
-    const sRad = 0.35 + Math.pow(rand(), 1.25) * 7.2;
-    scatterPos[i * 3] = Math.sin(sPhi) * Math.cos(sTheta) * sRad * 1.18;
+    const sRad = 1.05 + Math.pow(rand(), 0.74) * 8.4;
+    scatterPos[i * 3] = Math.sin(sPhi) * Math.cos(sTheta) * sRad * 1.22;
     scatterPos[i * 3 + 1] = Math.cos(sPhi) * sRad * 0.92 + 0.15;
     scatterPos[i * 3 + 2] = Math.sin(sPhi) * Math.sin(sTheta) * sRad * 1.08;
 
@@ -429,8 +480,8 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 1.0);
         float flash = 0.62 + 0.38 * sin(uTime * (2.0 + aSeed * 3.2) + aSeed * 30.0);
-        gl_PointSize = clamp(aSize * (0.95 + flash * 0.25 + uCharge * 0.3) * 230.0 * uPixelRatio / dist, 4.0, 26.0);
-        vAlpha = flash * (1.0 - uScatter * 0.35);
+        gl_PointSize = clamp(aSize * (0.95 + flash * 0.25 + uCharge * 0.3 + uScatter * 0.45) * 235.0 * uPixelRatio / dist, 4.0, 34.0);
+        vAlpha = flash * (1.0 - uScatter * 0.15);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -451,18 +502,19 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   const pearlPoints = new THREE.Points(pearlGeo, pearlMat);
   group.add(pearlPoints);
 
-  // ===== 5. 碎晶炸开时的清透樱花粉切面大碎晶 =====
-  const heroCount = Math.floor(60 * CONFIG.particleScale);
-  const heroGeo = createCrystalShardGeometry(0.165, 0.90, 5);
-  const heroMat = new THREE.MeshStandardMaterial({
-    color: 0xf7bad8,
-    emissive: 0x822858,
-    emissiveIntensity: 0.58,
-    roughness: 0.16,
-    metalness: 0.28,
-    flatShading: true,
-    transparent: true,
-    opacity: 0,
+  // ===== 5. 碎晶炸开时的半透明 Fresnel + 尖端凝光玫瑰石英大碎晶（彻底告别哑光平板多边形，对齐 audit_10.0 左图透亮晶尖！） =====
+  const heroCount = Math.floor(64 * CONFIG.particleScale);
+  const heroGeo = createCrystalShardGeometry(0.16, 0.92, 6);
+  const heroMat = createCrystalMaterial({
+    deepColor: 0x5c1238,
+    midColor: 0xeb88bc,
+    rimColor: 0xfff5fb,
+    opacity: 0.92,
+    fresnelPower: 1.85,
+    fresnelStrength: 1.38,
+    specularStrength: 2.2,
+    frostTip: 0.72,
+    instanced: true,
   });
   const heroShards = new THREE.InstancedMesh(heroGeo, heroMat, heroCount);
   const heroData = [];
@@ -488,11 +540,10 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       vz: (rand() - 0.5) * 1.2,
       scale: isHeroClose ? 0.88 + rand() * 0.95 : 0.38 + rand() * 0.65,
     });
-    // 让其中 4 块碎晶反射出原视频 pair_9.1 左图那样的高亮白粉镜面闪光！
     if (i === 2 || i === 7 || i === 13 || i === 22) {
-      hCol.setRGB(1.6, 1.38, 1.5);
+      hCol.setRGB(1.45, 1.32, 1.40);
     } else {
-      hCol.setRGB(1.0, 1.0, 1.0);
+      hCol.setHSL(0.92 + (rand() - 0.5) * 0.03, 0.55, 0.72 + rand() * 0.22);
     }
     heroShards.setColorAt(i, hCol);
   }
@@ -581,6 +632,18 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   const chargeFlare = new THREE.Sprite(chargeFlareMat);
   chargeFlare.position.set(0, 0.2, 0.8);
   group.add(chargeFlare);
+
+  // 蓄力爆裂前树心浮现的能量光弧泡（对齐 audit_8.6.png 左图树心圆形能量波纹！）
+  const chargeBubbleMat = new THREE.MeshBasicMaterial({
+    color: 0xffe2f2,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const chargeBubble = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.024, 8, 96, Math.PI * 1.45), chargeBubbleMat);
+  chargeBubble.position.set(0, 0.15, 0.95);
+  group.add(chargeBubble);
 
   // ===== 8. 恒定纤薄宽度断续双冲击波环 =====
   function createCrispDynamicRing(segs = 160) {
@@ -672,6 +735,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
     const baseRot = t * 0.16;
     sprigs.rotation.y = baseRot;
+    tuftGlowPoints.rotation.y = baseRot;
     treeParticles.rotation.y = baseRot;
     icicles.rotation.y = baseRot;
     pearlPoints.rotation.y = baseRot;
@@ -686,30 +750,48 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     const swirlForm = (1.0 - formP) * 3.8;
     const vortexGather = gatherRaw > 0.001 && gatherRaw < 0.999 ? Math.sin(gatherRaw * Math.PI) : 0;
 
-    const ribProg = easeInOutCubic(rangeProgress(t, 14.05, 15.78));
-    const ribY = baseY + 0.18 + ribProg * (height - 0.08);
-    const ribSweepBoost = smoothstep(14.0, 14.25, t) * (1.0 - smoothstep(15.65, 16.4, t));
+    const ribProg = easeInOutCubic(rangeProgress(t, 14.78, 16.32));
+    const ribY = baseY + 0.24 + ribProg * (height - 0.10);
+    const ribSweepBoost = smoothstep(14.72, 14.95, t) * (1.0 - smoothstep(16.15, 16.85, t));
 
     const fadeIn = smoothstep(2.2, 3.0, t);
 
-    // 1. 立体 3D 羽状松枝层
-    const sprigOp = smoothstep(3.2, 4.6, t) * (1.0 - smoothstep(0.03, 0.25, scatterAmt));
-    sprigs.visible = sprigOp > 0.05;
+    // 1.5 丝绒柔粉内衬底晕
+    const tgOp = fadeIn * formP * (1.0 - smoothstep(0.02, 0.18, scatterAmt));
+    tuftGlowPoints.visible = tgOp > 0.005;
+    tuftGlowMat.uniforms.uOpacity.value = tgOp;
+    tuftGlowMat.uniforms.uCharge.value = chargeP;
+
+    // 1. 立体 3D 羽状松枝层（逆流重组 11.8s 起随螺旋风暴盘旋显形，1:1 还原 audit_12.8.png 左图丰盈松枝旋风！）
+    const isGathering = gatherRaw > 0.08 && gatherRaw < 0.995;
+    const sprigVis = isGathering
+      ? smoothstep(0.10, 0.55, gatherRaw)
+      : 1.0 - smoothstep(0.03, 0.25, scatterAmt);
+    const sprigOp = smoothstep(3.1, 4.5, t) * sprigVis;
+    sprigs.visible = sprigOp > 0.04;
     sprigMat.opacity = sprigOp * 0.96;
-    sprigMat.emissiveIntensity = 0.58 + chargeP * 1.45;
+    sprigMat.emissiveIntensity = 0.60 + chargeP * 1.45;
     if (sprigs.visible) {
       for (let i = 0; i < sprigCount; i++) {
         const d = sprigData[i];
         const f = clamp((formP - d.seed * 0.18) / 0.82, 0, 1);
         const ef = easeOutCubic(f);
-        dummy.position.set(
-          lerp(lerp(d.sx * 0.45, d.tx, ef), d.sx, scatterAmt),
-          lerp(lerp(d.sy * 0.45, d.ty, ef), d.sy, scatterAmt),
-          lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt)
-        );
+        let px = lerp(lerp(d.sx * 0.45, d.tx, ef), d.sx, scatterAmt);
+        let py = lerp(lerp(d.sy * 0.45, d.ty, ef), d.sy, scatterAmt);
+        let pz = lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt);
+
+        if (vortexGather > 0.001) {
+          const funnelR = lerp(Math.hypot(d.tx, d.tz) + 0.2, Math.hypot(d.sx, d.sz) * 0.42, scatterAmt);
+          const ang = Math.atan2(d.tz, d.tx) + vortexGather * (4.2 + d.seed * 2.0);
+          px = lerp(px, Math.cos(ang) * funnelR, vortexGather * 0.82);
+          py = lerp(py, lerp(d.ty, d.sy * 0.65, scatterAmt), vortexGather * 0.82);
+          pz = lerp(pz, Math.sin(ang) * funnelR, vortexGather * 0.82);
+        }
+
+        dummy.position.set(px, py, pz);
         const tumble = scatterAmt * (t - 8.8) * d.spin;
         dummy.rotation.set(d.pitchX + tumble, d.rotY + tumble * 0.7, d.rollZ + tumble * 0.5);
-        dummy.scale.setScalar(d.scale * (0.25 + 0.75 * ef));
+        dummy.scale.setScalar(d.scale * (0.25 + 0.75 * ef) * (1.0 - scatterAmt * 0.25));
         dummy.updateMatrix();
         sprigs.setMatrixAt(i, dummy.matrix);
       }
@@ -736,21 +818,32 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     pearlMat.uniforms.uCharge.value = chargeP;
     pearlMat.uniforms.uOpacity.value = pearlOp * 0.92;
 
-    // 4. 精选 ~92 枚发光白芯冰晶棱柱
-    const icicleOp = smoothstep(3.4, 4.7, t) * (1.0 - smoothstep(0.04, 0.30, scatterAmt));
+    // 4. 顺枝凝霜冰晶枝尖（重组期同步旋风回归）
+    const icicleVis = isGathering
+      ? smoothstep(0.12, 0.58, gatherRaw)
+      : 1.0 - smoothstep(0.04, 0.30, scatterAmt);
+    const icicleOp = smoothstep(3.2, 4.5, t) * icicleVis;
     icicles.visible = icicleOp > 0.01;
     icicleMat.opacity = icicleOp * 0.94;
-    icicleMat.emissiveIntensity = 1.35 + chargeP * 1.4;
+    icicleMat.emissiveIntensity = 1.18 + chargeP * 1.4;
     if (icicles.visible) {
       for (let i = 0; i < icicleCount; i++) {
         const d = icicleData[i];
         const f = clamp((formP - d.seed * 0.18) / 0.82, 0, 1);
         const ef = easeOutCubic(f);
-        dummy.position.set(
-          lerp(lerp(d.sx * 0.45, d.tx, ef), d.sx, scatterAmt),
-          lerp(lerp(d.sy * 0.45, d.ty, ef), d.sy, scatterAmt),
-          lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt)
-        );
+        let px = lerp(lerp(d.sx * 0.45, d.tx, ef), d.sx, scatterAmt);
+        let py = lerp(lerp(d.sy * 0.45, d.ty, ef), d.sy, scatterAmt);
+        let pz = lerp(lerp(d.sz * 0.45, d.tz, ef), d.sz, scatterAmt);
+
+        if (vortexGather > 0.001) {
+          const funnelR = lerp(Math.hypot(d.tx, d.tz) + 0.2, Math.hypot(d.sx, d.sz) * 0.42, scatterAmt);
+          const ang = Math.atan2(d.tz, d.tx) + vortexGather * (4.2 + d.seed * 2.0);
+          px = lerp(px, Math.cos(ang) * funnelR, vortexGather * 0.82);
+          py = lerp(py, lerp(d.ty, d.sy * 0.65, scatterAmt), vortexGather * 0.82);
+          pz = lerp(pz, Math.sin(ang) * funnelR, vortexGather * 0.82);
+        }
+
+        dummy.position.set(px, py, pz);
         const tumble = scatterAmt * (t - 8.8) * d.spin;
         dummy.rotation.set(d.rx + tumble, d.ry + tumble * 0.6, d.rz + tumble * 0.5);
         const sc = d.scale * (0.3 + 0.7 * ef) * (1.0 + chargeP * 0.22);
@@ -769,7 +862,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       const hBack = easeInOutCubic(rangeProgress(t, 11.35, 13.5));
       const hProg = clamp(hOut * (1.0 - hBack), 0, 1);
       const hAlpha = smoothstep(8.82, 9.02, t) * (1.0 - smoothstep(13.05, 13.78, t));
-      heroMat.opacity = hAlpha * 0.96;
+      heroMat.uniforms.uOpacity.value = hAlpha * 0.94;
 
       const dt = t - 8.82;
       const swirlBack = hBack * 3.2;
@@ -793,7 +886,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     // 6. 树顶 14 芒立体水晶星簇
     const starIn = smoothstep(4.55, 5.2, t);
     const starDuringScatter = 1.0 - smoothstep(8.8, 9.0, t) + smoothstep(13.2, 13.9, t);
-    const starOutForHeart = 1.0 - smoothstep(15.6, 16.05, t);
+    const starOutForHeart = 1.0 - smoothstep(16.05, 16.48, t);
     const starAlpha = starIn * clamp(starDuringScatter, 0, 1) * starOutForHeart;
 
     starGroup.visible = starAlpha > 0.01;
@@ -842,14 +935,21 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     chargeFlareMat.opacity = cfAmt * 0.90;
     chargeFlare.scale.set(8.5 * (0.4 + cfAmt * 0.8), 2.2 * (0.4 + cfAmt * 0.7), 1);
 
-    // 8. 双冲击波环
-    const sp = rangeProgress(t, 8.76, 10.55);
-    const shockOp = smoothstep(0.0, 0.05, sp) * (1.0 - smoothstep(0.45, 1.0, sp));
+    chargeBubble.visible = cfAmt > 0.01;
+    if (chargeBubble.visible) {
+      chargeBubble.rotation.z = t * 1.8;
+      chargeBubble.scale.setScalar(0.65 + cfAmt * 0.55);
+      chargeBubbleMat.opacity = cfAmt * 0.52;
+    }
+
+    // 8. 双冲击波环（8.78s 爆发 -> 9.88s 扩散出画消散，确保 9.1s 清晰醒目且 10.0s 纯净无残圈！）
+    const sp = rangeProgress(t, 8.78, 9.88);
+    const shockOp = smoothstep(0.0, 0.06, sp) * (1.0 - smoothstep(0.55, 1.0, sp));
     shockGroup.visible = shockOp > 0.005;
     if (shockGroup.visible) {
-      const rx1 = 1.15 + easeOutQuart(sp) * 5.25;
+      const rx1 = 1.05 + easeOutCubic(sp) * 6.4;
       const ry1 = rx1 * 0.88;
-      const rx2 = 0.72 + easeOutQuart(clamp(sp * 1.05 - 0.03, 0, 1)) * 3.55;
+      const rx2 = 0.65 + easeOutCubic(clamp(sp * 1.05 - 0.03, 0, 1)) * 4.4;
       const ry2 = rx2 * 0.84;
 
       updateRingVertices(shockOuter, rx1, ry1, 0.19);
