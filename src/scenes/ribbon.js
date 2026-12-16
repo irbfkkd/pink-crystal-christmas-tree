@@ -14,8 +14,8 @@ export function createRibbonScene(glowTex, flareTex) {
   const rand = createRNG(5005);
 
   const { baseY, height, baseRadius } = TREE_METRICS;
-  const turns = 2.85;
-  const phiStart = -Math.PI * 0.55;
+  const turns = 2.46;
+  const phiStart = -Math.PI * 0.42;
   const curvePts = [];
   const segCount = 280;
 

@@ -73,14 +73,16 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
   for (let i = 0; i < sprigCount; i++) {
     const tuft = tufts[i % tufts.length];
-    // 从内层树干一直铺到最外层枝梢，形成厚实不透穿的 3D 树冠体积
-    const layerSlot = Math.floor(i / tufts.length); // 0, 1, 2...
+    const layerSlot = Math.floor(i / tufts.length);
     const s = clamp(0.24 + layerSlot * 0.26 + rand() * 0.28, 0.18, 0.96);
     const r = tuft.len * s * 0.86;
     const a = tuft.azimuth + (rand() - 0.5) * 0.34;
+    const localV = (rand() - 0.5); // >0 位于枝团上表面（覆霜受光），<0 位于枝团下表面（深梅紫背光 AO 阴影）
 
+    // 底层松枝自然圆弧垂裙：前侧微垂、两侧圆润收拢，告别生硬平底水平切线！
+    const bottomSkirtArc = (1.0 - smoothstep(0.0, 0.18, tuft.u)) * (0.14 * Math.sin(a) - 0.08 * Math.pow(Math.cos(a), 2.0));
     const tx = Math.cos(a) * r;
-    const ty = tuft.y0 - tuft.droop * Math.pow(s, 1.25) + (rand() - 0.5) * 0.12;
+    const ty = tuft.y0 - tuft.droop * Math.pow(s, 1.25) + localV * 0.14 + bottomSkirtArc;
     const tz = Math.sin(a) * r;
 
     const sAng = a + (rand() - 0.5) * 1.4;
@@ -100,8 +102,9 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       seed: rand(),
     });
 
-    // 内层柔和烟熏玫瑰粉，外层枝尖温暖凝霜樱花粉（降低荧光紫饱和度，1:1 匹配原视频高级玫瑰色调！）
-    sCol.setHSL(0.935 + (rand() - 0.5) * 0.02, 0.38 - s * 0.12, 0.50 + s * 0.38 + rand() * 0.08);
+    // 3D 上表面积雪受光 vs 枝底深紫梅 AO 阴影（赋予每一层松枝强烈的立体浮雕明暗！）
+    const aoLight = clamp(0.46 + s * 0.34 + localV * 0.24 + rand() * 0.06, 0.22, 0.95);
+    sCol.setHSL(0.935 + (rand() - 0.5) * 0.02, 0.42 - aoLight * 0.16, aoLight);
     sprigs.setColorAt(i, sCol);
   }
   if (sprigs.instanceColor) sprigs.instanceColor.needsUpdate = true;
@@ -149,16 +152,16 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       varying float vAlpha;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(0.82, 0.30, 0.56), vec3(1.0, 0.85, 0.94), uCharge * 0.85);
-        gl_FragColor = vec4(col, tex.a * vAlpha * uOpacity);
+        vec3 col = mix(vec3(0.88, 0.42, 0.66), vec3(1.0, 0.90, 0.96), uCharge * 0.85);
+        gl_FragColor = vec4(col, tex.a * vAlpha * 1.28 * uOpacity);
       }
     `,
   });
   const tuftGlowPoints = new THREE.Points(tuftGlowGeo, tuftGlowMat);
   group.add(tuftGlowPoints);
 
-  // ===== 2. 38000 颗高锐度独立碎钻微粒（颗粒清脆分明，绝不糊成白雾棉花！） =====
-  const pCount = Math.floor(38000 * CONFIG.particleScale);
+  // ===== 2. 44000 颗高锐度独立碎钻微粒 + 6000 颗极细粉末状树底圆弧星雾裙 =====
+  const pCount = Math.floor(44000 * CONFIG.particleScale);
   const treePos = new Float32Array(pCount * 3);
   const cloudPos = new Float32Array(pCount * 3);
   const scatterPos = new Float32Array(pCount * 3);
@@ -197,14 +200,14 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       tz = Math.sin(a) * r;
       surfaceFactor = 0.92;
     } else {
-      // 树底细腻砂砾星尘雪雾底座
-      const r = Math.pow(rand(), 0.62) * (baseRadius * 0.96);
+      // 树底细腻粉末状圆弧星尘底座（微细 1.4~3.2px 粉雾自然渐隐，彻底告别大颗粒圆点底边！）
+      const r = Math.pow(rand(), 0.58) * (baseRadius * 0.98);
       const a = rand() * Math.PI * 2;
       const radialFade = 1.0 - r / (baseRadius * 1.02);
       tx = Math.cos(a) * r;
-      ty = baseY + 0.05 - Math.pow(rand(), 1.3) * (0.28 + radialFade * 0.48);
+      ty = baseY + 0.10 - Math.pow(rand(), 1.15) * (0.24 + radialFade * 0.56);
       tz = Math.sin(a) * r;
-      surfaceFactor = 0.5;
+      surfaceFactor = -1.0; // 标记为细腻底雾
     }
 
     treePos[i * 3] = tx;
@@ -225,11 +228,13 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     scatterPos[i * 3 + 1] = Math.cos(sPhi) * sRad * 0.92 + 0.15;
     scatterPos[i * 3 + 2] = Math.sin(sPhi) * Math.sin(sTheta) * sRad * 1.08;
 
+    const isBaseMist = surfaceFactor < -0.5;
+    const sf = isBaseMist ? 0.45 : surfaceFactor;
     const sp = rand();
-    if (sp > 0.88) {
+    if (!isBaseMist && sp > 0.88) {
       tmpCol.copy(cWhite);
-    } else if (sp > 0.52) {
-      tmpCol.copy(cRose).lerp(cSakura, surfaceFactor * 0.75 + rand() * 0.25);
+    } else if (sp > 0.48) {
+      tmpCol.copy(cRose).lerp(cSakura, sf * 0.75 + rand() * 0.25);
     } else {
       tmpCol.copy(cDeepBerry).lerp(cRose, rand());
     }
@@ -237,8 +242,11 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     pColor[i * 3 + 1] = tmpCol.g;
     pColor[i * 3 + 2] = tmpCol.b;
 
-    // 饱满清脆的碎钻与凝霜微粒尺寸（2.4px ~ 7.5px，既有砂砾锐度又有丰盈覆雪感！）
-    pSize[i] = sp > 0.92 ? 0.125 + rand() * 0.095 : 0.048 + rand() * 0.058;
+    pSize[i] = isBaseMist
+      ? 0.024 + rand() * 0.032
+      : sp > 0.92
+        ? 0.125 + rand() * 0.095
+        : 0.046 + rand() * 0.056;
     pSeed[i] = rand();
   }
 
@@ -740,8 +748,8 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     icicles.rotation.y = baseRot;
     pearlPoints.rotation.y = baseRot;
 
-    const formP = easeOutQuart(rangeProgress(t, 2.55, 5.0));
-    const chargeP = easeInCubic(rangeProgress(t, 7.4, 8.82)) * (1.0 - smoothstep(8.82, 9.0, t));
+    const formP = easeInOutCubic(rangeProgress(t, 2.95, 5.05));
+    const chargeP = easeInCubic(rangeProgress(t, 7.4, 8.78)) * (1.0 - smoothstep(8.78, 8.87, t));
     const scatterOut = easeOutExpo(rangeProgress(t, 8.82, 10.35));
     const gatherRaw = rangeProgress(t, 11.4, 13.85);
     const gatherBack = easeInOutCubic(gatherRaw);
@@ -762,15 +770,15 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     tuftGlowMat.uniforms.uOpacity.value = tgOp;
     tuftGlowMat.uniforms.uCharge.value = chargeP;
 
-    // 1. 立体 3D 羽状松枝层（逆流重组 11.8s 起随螺旋风暴盘旋显形，1:1 还原 audit_12.8.png 左图丰盈松枝旋风！）
+    // 1. 立体 3D 羽状松枝层（炸裂期保留 36% 深酒红 3D 碎枝蕾丝纹理飞散，1:1 还原 orig_8.9 / orig_11.8 深色立体碎枝质感！）
     const isGathering = gatherRaw > 0.08 && gatherRaw < 0.995;
     const sprigVis = isGathering
-      ? smoothstep(0.10, 0.55, gatherRaw)
-      : 1.0 - smoothstep(0.03, 0.25, scatterAmt);
+      ? lerp(0.36, 1.0, smoothstep(0.08, 0.58, gatherRaw))
+      : lerp(1.0, 0.36, smoothstep(0.02, 0.28, scatterAmt));
     const sprigOp = smoothstep(3.1, 4.5, t) * sprigVis;
     sprigs.visible = sprigOp > 0.04;
     sprigMat.opacity = sprigOp * 0.96;
-    sprigMat.emissiveIntensity = 0.60 + chargeP * 1.45;
+    sprigMat.emissiveIntensity = (0.60 + chargeP * 1.45) * (1.0 - scatterAmt * 0.45);
     if (sprigs.visible) {
       for (let i = 0; i < sprigCount; i++) {
         const d = sprigData[i];
@@ -930,7 +938,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       streamGeo.attributes.position.needsUpdate = true;
     }
 
-    const cfAmt = smoothstep(8.05, 8.78, t) * (1.0 - smoothstep(8.84, 9.02, t));
+    const cfAmt = smoothstep(8.05, 8.76, t) * (1.0 - smoothstep(8.79, 8.88, t));
     chargeFlare.visible = cfAmt > 0.005;
     chargeFlareMat.opacity = cfAmt * 0.90;
     chargeFlare.scale.set(8.5 * (0.4 + cfAmt * 0.8), 2.2 * (0.4 + cfAmt * 0.7), 1);

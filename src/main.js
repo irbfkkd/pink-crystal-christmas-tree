@@ -128,21 +128,34 @@ const heart = createHeartScene(glowTex, flareTex);
 
 scene.add(sky.group, portal.group, vortex.group, tree.group, ribbon.group, heart.group);
 
-// UI 层
+// UI 层与收尾微视差交互（仅在 20.5s 定格后平滑响应鼠标/触控，不影响前 20.5s 电影级运镜与 ?t= 截图）
 const codePanel = createCodePanel();
 const wishText = createWishText();
 const replayBtn = document.getElementById('replay-btn');
 
-// ===== 镜头运镜（严格对齐原视频树高占比与偏左构图） =====
+const pointerTarget = { x: 0, y: 0 };
+const pointerSmooth = { x: 0, y: 0 };
+window.addEventListener('pointermove', (e) => {
+  pointerTarget.x = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 2;
+  pointerTarget.y = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 2;
+});
+
+// ===== 镜头运镜（严格对齐原视频树高占比、微俯视 3D 透视弧度与偏左构图） =====
 function updateCamera(t) {
   const aspect = window.innerWidth / window.innerHeight;
   const isPortrait = aspect < 1.0;
 
   const baseZ = isPortrait ? 14.8 : 11.25;
-  const baseY = isPortrait ? -0.35 : 0.18;
+  const baseY = isPortrait ? -0.25 : 0.34;
 
-  // 原视频在 14.5s 后树中心位于画面约 47% 宽度处（轻微偏左，右侧留给祝福语）
   const wishShift = isPortrait ? 0 : easeInOutCubic(rangeProgress(t, 14.8, 16.6)) * 0.34;
+
+  // 定格在树顶心跳画面后，允许轻盈的鼠标/手指 3D 视差微倾，赋予在线贺卡灵动呼吸感
+  const interactiveWeight = CONFIG.fixedTime !== null ? 0 : smoothstep(20.5, 22.0, t);
+  pointerSmooth.x += (pointerTarget.x - pointerSmooth.x) * 0.05;
+  pointerSmooth.y += (pointerTarget.y - pointerSmooth.y) * 0.05;
+  const parallaxX = pointerSmooth.x * 0.36 * interactiveWeight;
+  const parallaxY = -pointerSmooth.y * 0.22 * interactiveWeight;
 
   const burstPulse = smoothstep(8.75, 9.0, t) * (1.0 - smoothstep(9.0, 11.4, t));
   const shakeAmt = smoothstep(8.8, 8.95, t) * (1.0 - smoothstep(8.95, 9.45, t)) * 0.10;
@@ -151,11 +164,11 @@ function updateCamera(t) {
 
   const introZ = lerp(10.2, baseZ, smoothstep(0.0, 2.2, t));
   const camZ = introZ - burstPulse * 0.55;
-  const camX = wishShift + Math.sin(t * 0.32) * 0.08 + shakeX;
-  const camY = baseY + Math.cos(t * 0.26) * 0.05 + shakeY;
+  const camX = wishShift + Math.sin(t * 0.32) * 0.08 + shakeX + parallaxX;
+  const camY = baseY + Math.cos(t * 0.26) * 0.05 + shakeY + parallaxY;
 
   camera.position.set(camX, camY, camZ);
-  camera.lookAt(wishShift * 0.9, isPortrait ? -0.3 : 0.15, 0);
+  camera.lookAt(wishShift * 0.9, isPortrait ? -0.3 : 0.12, 0);
 
   // 仅在 8.0~8.85s 蓄力峰值增强 Bloom，进入 9.0s 炸裂立即收紧保证冲击波与碎晶锐利清晰！
   const chargeGlow = smoothstep(7.6, 8.78, t) * (1.0 - smoothstep(8.80, 9.02, t));

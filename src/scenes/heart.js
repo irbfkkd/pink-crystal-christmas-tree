@@ -75,38 +75,48 @@ export function createHeartScene(glowTex, flareTex) {
   });
   group.add(new THREE.Mesh(softTubeGeo, softTubeMat));
 
-  // 2. 2600 颗高斯聚簇柔绒星尘心冠（中心白粉密集，外围柔和粉雾散开，与原视频毛绒光圈质感一致！）
+  // 2. 2600 颗高斯聚簇柔绒星尘心冠（支持 15.85s~16.9s 从蓬松心形星雾向内凝聚成心冠，1:1 复刻 orig_16.2.png！）
   const pCount = Math.floor(2600 * CONFIG.particleScale);
   const pPos = new Float32Array(pCount * 3);
+  const pCloud = new Float32Array(pCount * 3);
   const pDist = new Float32Array(pCount);
   const pSize = new Float32Array(pCount);
   const pPhase = new Float32Array(pCount);
 
   for (let i = 0; i < pCount; i++) {
     const isCleftBud = i < Math.floor(pCount * 0.14);
+    let tx, ty, tz;
     if (isCleftBud) {
-      // 还原原视频心凹与底尖之间的竖向柔和星尘心蕊（连接心凹与底部树尖！）
       const v = rand();
-      pPos[i * 3] = randGaussian() * 0.045;
-      pPos[i * 3 + 1] = -0.26 + v * 0.44 + randGaussian() * 0.03;
-      pPos[i * 3 + 2] = randGaussian() * 0.045;
+      tx = randGaussian() * 0.045;
+      ty = -0.26 + v * 0.44 + randGaussian() * 0.03;
+      tz = randGaussian() * 0.045;
       pDist[i] = 0.25 + v * 0.75;
       pSize[i] = 0.045 + rand() * 0.085;
     } else {
       const u = rand();
       const pt = sampleHeart(u);
       const sigma = 0.034;
-      pPos[i * 3] = pt.x + randGaussian() * sigma;
-      pPos[i * 3 + 1] = pt.y + randGaussian() * sigma;
-      pPos[i * 3 + 2] = randGaussian() * 0.045;
+      tx = pt.x + randGaussian() * sigma;
+      ty = pt.y + randGaussian() * sigma;
+      tz = randGaussian() * 0.045;
       pDist[i] = Math.min(u, 1.0 - u) * 2.0;
       pSize[i] = 0.038 + Math.pow(rand(), 2.0) * 0.095;
     }
+    pPos[i * 3] = tx;
+    pPos[i * 3 + 1] = ty;
+    pPos[i * 3 + 2] = tz;
+
+    // 凝聚前在树顶上方弥漫成一团蓬松的心形闪烁星尘云（orig_16.2.png 标志性过渡帧！）
+    pCloud[i * 3] = tx * 1.42 + randGaussian() * 0.14;
+    pCloud[i * 3 + 1] = ty * 1.35 + 0.08 + randGaussian() * 0.13;
+    pCloud[i * 3 + 2] = tz + randGaussian() * 0.16;
     pPhase[i] = rand() * Math.PI * 2;
   }
 
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('aCloud', new THREE.BufferAttribute(pCloud, 3));
   pGeo.setAttribute('aDist', new THREE.BufferAttribute(pDist, 1));
   pGeo.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1));
   pGeo.setAttribute('aPhase', new THREE.BufferAttribute(pPhase, 1));
@@ -117,29 +127,33 @@ export function createHeartScene(glowTex, flareTex) {
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
-      uDraw: { value: 0 },
+      uCloudFade: { value: 0 },
+      uCondense: { value: 0 },
       uOpacity: { value: 0 },
       uPulse: { value: 0 },
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
     },
     vertexShader: /* glsl */ `
+      attribute vec3 aCloud;
       attribute float aDist;
       attribute float aSize;
       attribute float aPhase;
       uniform float uTime;
-      uniform float uDraw;
+      uniform float uCloudFade;
+      uniform float uCondense;
       uniform float uPulse;
       uniform float uPixelRatio;
       varying float vAlpha;
 
       void main() {
-        float vis = smoothstep(aDist - 0.03, aDist + 0.05, uDraw);
-        vec3 p = position * (1.0 + uPulse * 0.075);
+        float c = clamp((uCondense * 1.25 - aDist * 0.22), 0.0, 1.0);
+        c = c * c * (3.0 - 2.0 * c);
+        vec3 p = mix(aCloud, position, c) * (1.0 + uPulse * 0.075);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        float twinkle = 0.55 + 0.45 * sin(uTime * 4.2 + aPhase);
+        float twinkle = 0.50 + 0.50 * sin(uTime * 4.5 + aPhase);
         gl_PointSize = clamp(aSize * (1.0 + uPulse * 0.30) * 230.0 * uPixelRatio / max(-mv.z, 1.0), 1.4, 20.0);
-        vAlpha = vis * twinkle;
+        vAlpha = uCloudFade * (0.45 + 0.55 * c) * twinkle;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -194,15 +208,18 @@ export function createHeartScene(glowTex, flareTex) {
   }
 
   function update(t) {
-    const active = t >= 16.05;
+    const active = t >= 15.80;
     group.visible = active;
     if (!active) return;
 
-    const drawProg = easeOutCubic(rangeProgress(t, 16.10, 16.88));
+    // 15.85s 星尘雾率先在树顶浮现（16.2s 呈现蓬松心形星云），16.18s~16.95s 向内凝聚成明亮心冠！
+    const cloudFade = smoothstep(15.82, 16.18, t);
+    const condenseProg = easeOutCubic(rangeProgress(t, 16.15, 16.95));
+    const drawProg = easeOutCubic(rangeProgress(t, 16.20, 16.95));
     const beatWeight = smoothstep(18.6, 19.2, t);
     const p = beatWeight * heartbeat(Math.max(0, t - 18.6));
 
-    const s = (0.62 + 0.38 * drawProg) * (1.0 + p * 0.09);
+    const s = (0.86 + 0.14 * condenseProg) * (1.0 + p * 0.09);
     group.scale.setScalar(s);
     group.rotation.y = Math.sin(t * 0.65) * 0.10;
 
@@ -210,7 +227,8 @@ export function createHeartScene(glowTex, flareTex) {
     softTubeMat.uniforms.uOpacity.value = 0.88 + p * 0.22;
 
     pMat.uniforms.uTime.value = t;
-    pMat.uniforms.uDraw.value = drawProg;
+    pMat.uniforms.uCloudFade.value = cloudFade;
+    pMat.uniforms.uCondense.value = condenseProg;
     pMat.uniforms.uOpacity.value = 0.95 + p * 0.15;
     pMat.uniforms.uPulse.value = p;
 

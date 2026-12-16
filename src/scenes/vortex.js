@@ -3,6 +3,7 @@ import { createCrystalMaterial } from '../utils/crystalMaterial.js';
 import {
   clamp,
   createRNG,
+  easeInCubic,
   easeInOutCubic,
   easeOutCubic,
   easeOutQuart,
@@ -311,16 +312,103 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   giftGroup.add(lidGroup);
   group.add(giftGroup);
 
-  // 礼盒释放的星尘流
-  const gDustCount = 340;
+  // ===== 6.5 礼盒开盖飞出的“织树灵光彗星”与弧形流光拖尾（1:1 复刻 orig_3.2.png 从盒口飞旋而出的发光彗星弧线！） =====
+  const cometTrailSegs = 48;
+  const cometTrailPos = new Float32Array((cometTrailSegs + 1) * 2 * 3);
+  const cometTrailUv = new Float32Array((cometTrailSegs + 1) * 2 * 2);
+  const cometTrailIdx = [];
+  for (let i = 0; i <= cometTrailSegs; i++) {
+    const u = i / cometTrailSegs;
+    cometTrailUv[i * 4] = u;
+    cometTrailUv[i * 4 + 1] = 0;
+    cometTrailUv[i * 4 + 2] = u;
+    cometTrailUv[i * 4 + 3] = 1;
+    if (i < cometTrailSegs) {
+      const a = i * 2;
+      cometTrailIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const cometTrailGeo = new THREE.BufferGeometry();
+  cometTrailGeo.setAttribute('position', new THREE.BufferAttribute(cometTrailPos, 3));
+  cometTrailGeo.setAttribute('uv', new THREE.BufferAttribute(cometTrailUv, 2));
+  cometTrailGeo.setIndex(cometTrailIdx);
+
+  const cometTrailMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uOpacity: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float d = (vUv.y - 0.5) * 2.0;
+        float core = exp(-d * d * 24.0);
+        float halo = exp(-d * d * 4.0);
+        float along = pow(vUv.x, 1.5);
+        vec3 col = mix(vec3(0.96, 0.52, 0.78), vec3(1.0, 0.96, 0.99), core * vUv.x);
+        gl_FragColor = vec4(col * 1.25, (core * 0.88 + halo * 0.35) * along * uOpacity);
+      }
+    `,
+  });
+  const cometTrailMesh = new THREE.Mesh(cometTrailGeo, cometTrailMat);
+  group.add(cometTrailMesh);
+
+  const cometHeadMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xffeef8,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const cometHead = new THREE.Sprite(cometHeadMat);
+  cometHead.scale.set(0.95, 0.95, 1);
+  group.add(cometHead);
+
+  function sampleCometPath(s) {
+    const startX = -1.78, startY = -2.32, startZ = 1.65;
+    const theta = -1.35 + s * 4.8;
+    const rad = lerp(0.25, 2.25, Math.sin(s * Math.PI * 0.72)) * (1.0 - Math.pow(s, 2.6) * 0.65);
+    const x = lerp(startX, Math.cos(theta) * rad + 0.45, smoothstep(0.0, 0.36, s));
+    // 前半程贴着树底低空水平画弧（3.2s 恰好在右下方划出优美低弧），后半程盘旋升入树冠
+    const y = lerp(startY, -2.15 + Math.pow(s, 1.65) * 4.8, smoothstep(0.0, 0.25, s));
+    const z = lerp(startZ, Math.sin(theta) * rad + 0.4, smoothstep(0.0, 0.36, s));
+    return new THREE.Vector3(x, y, z);
+  }
+
+  // ===== 7. 礼盒化作星尘（unwrapGift 5.2s~7.2s：盒体表面沙化崩解为 920 颗微晶斜吹入树，1:1 复刻 orig_5.6.png！） =====
+  const gDustCount = 920;
   const gDustPos = new Float32Array(gDustCount * 3);
   const gDustSeed = [];
   for (let i = 0; i < gDustCount; i++) {
+    const face = i % 6;
+    let bx = (rand() - 0.5) * 0.52;
+    let by = (rand() - 0.5) * 0.42;
+    let bz = (rand() - 0.5) * 0.52;
+    if (face === 0) bx = 0.26;
+    else if (face === 1) bx = -0.26;
+    else if (face === 2) by = 0.22;
+    else if (face === 3) by = -0.22;
+    else if (face === 4) bz = 0.26;
+    else bz = -0.26;
+
     gDustSeed.push({
-      vx: (rand() - 0.3) * 2.0,
-      vy: 1.2 + rand() * 3.5,
-      vz: (rand() - 0.5) * 1.8,
-      delay: rand() * 0.55,
+      bx, by, bz,
+      vx: 0.85 + rand() * 1.65,
+      vy: 0.75 + rand() * 2.45,
+      vz: -0.6 - rand() * 1.2,
+      delay: rand() * 0.52,
       phase: rand() * Math.PI * 2,
     });
   }
@@ -328,8 +416,8 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
   gDustGeo.setAttribute('position', new THREE.BufferAttribute(gDustPos, 3));
   const gDustMat = new THREE.PointsMaterial({
     map: glowTex,
-    color: 0xffd6ec,
-    size: 0.15,
+    color: 0xffe0f0,
+    size: 0.13,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
@@ -343,14 +431,14 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
     group.visible = active;
     if (!active) return;
 
-    // 1. 隧道
-    const tunOp = smoothstep(1.3, 1.85, t) * (1.0 - smoothstep(2.9, 3.85, t));
+    // 1. 隧道（3.05s 前干净退场，确保 3.2s 呈现纯粹暗空织树星云与灵光彗星！）
+    const tunOp = smoothstep(1.3, 1.85, t) * (1.0 - smoothstep(2.45, 3.08, t));
     tunnelMesh.visible = tunOp > 0.005;
     tunnelMat.uniforms.uTime.value = t;
     tunnelMat.uniforms.uOpacity.value = tunOp;
 
     // 2. 光速线
-    const lineOp = smoothstep(1.2, 1.65, t) * (1.0 - smoothstep(2.75, 3.65, t));
+    const lineOp = smoothstep(1.2, 1.65, t) * (1.0 - smoothstep(2.45, 3.05, t));
     speedLines.visible = lineOp > 0.005;
     lineMat.opacity = lineOp * 0.72;
     if (speedLines.visible) {
@@ -425,55 +513,89 @@ export function createVortexAndGiftScene(glowTex, flareTex) {
       waveTubeMat.uniforms.uOpacity.value = waveOp * 0.95;
     }
 
-    // 6. 镂空礼盒与水平悬浮分离盒盖（完美对齐 audit_2.1 与 audit_4.2 左下角位置）
-    const giftIn = easeOutQuart(rangeProgress(t, 1.65, 2.35));
+    // 6. 镂空礼盒与水平悬浮分离盒盖（1.42s 即随漩涡浮现，匹配 orig_1.6.png；5.3s~6.8s 沙化为星尘，匹配 orig_5.6.png！）
+    const giftIn = easeOutQuart(rangeProgress(t, 1.42, 2.25));
     const giftMoveToCorner = easeInOutCubic(rangeProgress(t, 2.4, 4.0));
-    const giftDissolve = rangeProgress(t, 5.2, 6.8);
-    const giftAlpha = smoothstep(1.65, 2.0, t) * (1.0 - smoothstep(0.2, 0.95, giftDissolve));
+    const giftDissolve = rangeProgress(t, 5.35, 6.85);
+    const giftAlpha = smoothstep(1.42, 1.82, t) * (1.0 - smoothstep(0.18, 0.92, giftDissolve));
     giftGroup.visible = giftAlpha > 0.005;
 
     if (giftGroup.visible) {
-      const gx = lerp(lerp(-1.25, -1.48, giftIn), -1.85, giftMoveToCorner);
-      const gy = lerp(lerp(-3.6, -2.28, giftIn), -2.52, giftMoveToCorner) + Math.sin(t * 2.2) * 0.03;
-      const gz = lerp(2.8, 1.65, giftIn);
+      const gx = lerp(lerp(-0.95, -1.48, giftIn), -1.85, giftMoveToCorner);
+      const gy = lerp(lerp(-3.1, -2.28, giftIn), -2.52, giftMoveToCorner) + Math.sin(t * 2.2) * 0.03;
+      const gz = lerp(2.6, 1.65, giftIn);
       giftGroup.position.set(gx, gy, gz);
 
-      const shrink = 1.0 - easeInOutCubic(giftDissolve) * 0.85;
-      giftGroup.scale.setScalar(lerp(0.45, 0.68, giftIn) * shrink);
-      giftGroup.rotation.set(0.30, -0.52 + giftMoveToCorner * 0.18 + giftDissolve * 1.2, 0.04);
+      const shrink = 1.0 - easeInOutCubic(giftDissolve) * 0.35;
+      giftGroup.scale.setScalar(lerp(0.38, 0.68, giftIn) * shrink);
+      giftGroup.rotation.set(0.30, -0.52 + giftMoveToCorner * 0.18 + giftDissolve * 0.35, 0.04);
 
-      // 盒盖水平脱开悬浮在开口右上方（1:1 还原 audit_4.2.png 左下角开盒姿态！）
       const openP = easeOutCubic(rangeProgress(t, 2.45, 3.65));
-      lidGroup.position.set(openP * 0.22, H * 0.5 + 0.06 + openP * 0.42, -openP * 0.16);
-      lidGroup.rotation.set(-openP * 0.14, openP * 0.25, -openP * 0.08);
+      const closeForUnwrap = smoothstep(4.8, 5.4, t);
+      const lidLift = openP * (1.0 - closeForUnwrap * 0.85);
+      lidGroup.position.set(lidLift * 0.22, H * 0.5 + 0.06 + lidLift * 0.42, -lidLift * 0.16);
+      lidGroup.rotation.set(-lidLift * 0.14, lidLift * 0.25, -lidLift * 0.08);
 
       wallMat.uniforms.uOpacity.value = giftAlpha * 0.94;
       darkInsideMat.opacity = giftAlpha * 0.95;
       ribMat.opacity = giftAlpha * 0.98;
     }
 
-    // 7. 礼盒星尘流
-    const burst1 = rangeProgress(t, 2.45, 4.4);
-    const burst2 = rangeProgress(t, 5.25, 7.3);
+    // 6.5 织树灵光彗星与弧形拖尾（2.68s ~ 4.35s，在 3.2s 恰好划出连接盒口与右下树腰的明亮优美光弧！）
+    const cometP = rangeProgress(t, 2.86, 4.45);
+    const cometOp = smoothstep(0.0, 0.12, cometP) * (1.0 - smoothstep(0.68, 1.0, cometP));
+    cometTrailMesh.visible = cometOp > 0.005;
+    cometHead.visible = cometOp > 0.005;
+    if (cometTrailMesh.visible) {
+      const headU = cometP;
+      const tailSpan = 0.46;
+      const arr = cometTrailGeo.attributes.position.array;
+      const upOffset = 0.058;
+      for (let i = 0; i <= cometTrailSegs; i++) {
+        const frac = i / cometTrailSegs;
+        const u = clamp(headU - (1.0 - frac) * tailSpan, 0, headU);
+        const pt = sampleCometPath(u);
+        const w = upOffset * (0.25 + 0.75 * frac);
+        arr[i * 6] = pt.x;
+        arr[i * 6 + 1] = pt.y - w;
+        arr[i * 6 + 2] = pt.z;
+        arr[i * 6 + 3] = pt.x;
+        arr[i * 6 + 4] = pt.y + w;
+        arr[i * 6 + 5] = pt.z;
+      }
+      cometTrailGeo.attributes.position.needsUpdate = true;
+      cometTrailMat.uniforms.uOpacity.value = cometOp * 0.96;
+
+      const hPt = sampleCometPath(headU);
+      cometHead.position.copy(hPt);
+      cometHeadMat.opacity = cometOp * 0.98;
+      const hPulse = 0.88 + 0.2 * Math.sin(t * 12.0);
+      cometHead.scale.set(hPulse, hPulse, 1);
+    }
+
+    // 7. 礼盒沙化与星尘斜吹入树
+    const burst1 = rangeProgress(t, 2.50, 4.35);
+    const burst2 = rangeProgress(t, 5.20, 7.20);
     const dustOp1 = smoothstep(0.0, 0.15, burst1) * (1.0 - smoothstep(0.55, 1.0, burst1));
-    const dustOp2 = smoothstep(0.0, 0.15, burst2) * (1.0 - smoothstep(0.6, 1.0, burst2));
-    const totalDustOp = Math.max(dustOp1, dustOp2);
+    const dustOp2 = smoothstep(0.0, 0.12, burst2) * (1.0 - smoothstep(0.62, 1.0, burst2));
+    const isUnwrap = burst2 > 0.001;
+    const totalDustOp = Math.max(dustOp1 * 0.75, dustOp2);
     gDustPoints.visible = totalDustOp > 0.005;
-    gDustMat.opacity = totalDustOp * 0.88;
+    gDustMat.opacity = totalDustOp * 0.92;
 
     if (gDustPoints.visible) {
-      const p = burst2 > 0.001 ? burst2 : burst1;
+      const p = isUnwrap ? burst2 : burst1;
       const arr = gDustGeo.attributes.position.array;
-      const ox = -1.78;
-      const oy = -2.42;
+      const ox = -1.82;
+      const oy = -2.48;
       const oz = 1.65;
       for (let i = 0; i < gDustCount; i++) {
         const s = gDustSeed[i];
-        const lp = clamp((p - s.delay * 0.45) / 0.75, 0, 1);
-        const swirl = lp * 4.2 + s.phase;
-        arr[i * 3] = lerp(ox, Math.cos(swirl) * (1.3 - lp * 0.65), easeOutCubic(lp)) + s.vx * lp * 0.32;
-        arr[i * 3 + 1] = oy + s.vy * lp * 1.65;
-        arr[i * 3 + 2] = lerp(oz, Math.sin(swirl) * (1.3 - lp * 0.65), easeOutCubic(lp)) + s.vz * lp * 0.28;
+        const lp = clamp((p - s.delay * 0.55) / 0.65, 0, 1);
+        const ep = easeInCubic(lp);
+        arr[i * 3] = ox + s.bx + s.vx * ep * 1.45 + Math.sin(lp * 5.0 + s.phase) * 0.12 * lp;
+        arr[i * 3 + 1] = oy + s.by + s.vy * ep * 1.35;
+        arr[i * 3 + 2] = oz + s.bz + s.vz * ep * 1.2;
       }
       gDustGeo.attributes.position.needsUpdate = true;
     }
