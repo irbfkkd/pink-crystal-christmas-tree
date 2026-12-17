@@ -133,6 +133,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
       uOpacity: { value: 0 },
       uCharge: { value: 0 },
+      uHeartbeat: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute float aSize;
@@ -149,11 +150,12 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uniform sampler2D uMap;
       uniform float uOpacity;
       uniform float uCharge;
+      uniform float uHeartbeat;
       varying float vAlpha;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = mix(vec3(0.88, 0.42, 0.66), vec3(1.0, 0.90, 0.96), uCharge * 0.85);
-        gl_FragColor = vec4(col, tex.a * vAlpha * 1.28 * uOpacity);
+        vec3 col = mix(vec3(0.88, 0.42, 0.66), vec3(1.0, 0.90, 0.96), clamp(uCharge * 0.85 + uHeartbeat * 0.45, 0.0, 1.0));
+        gl_FragColor = vec4(col, tex.a * vAlpha * (1.28 + uHeartbeat * 0.32) * uOpacity);
       }
     `,
   });
@@ -272,6 +274,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uCharge: { value: 0 },
       uRibbonY: { value: -99.0 },
       uRibbonBoost: { value: 0.0 },
+      uHeartbeat: { value: 0.0 },
       uOpacity: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -290,6 +293,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uniform float uCharge;
       uniform float uRibbonY;
       uniform float uRibbonBoost;
+      uniform float uHeartbeat;
 
       varying vec3 vColor;
       varying float vAlpha;
@@ -344,11 +348,25 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
           ribGlow = exp(-dy * dy * 2.4) * uRibbonBoost * 0.45;
         }
 
-        gl_PointSize = clamp(aSize * (1.0 + uCharge * 0.30 + ribGlow * 0.2) * 305.0 * uPixelRatio / dist, 2.0, 17.0);
+        // 心跳与许愿共鸣波：自树顶心冠向下温柔漫溢的暖香槟粉呼吸光波
+        float crownWave = uHeartbeat * (0.35 + 0.65 * heightNorm);
+
+        gl_PointSize = clamp(aSize * (1.0 + uCharge * 0.30 + ribGlow * 0.2 + crownWave * 0.16) * 305.0 * uPixelRatio / dist, 2.0, 17.5);
 
         vec3 baseC = mix(aColor, aColor * 0.62, sc * 0.55);
-        vColor = mix(baseC, vec3(1.0, 0.96, 0.99), clamp(uCharge * 0.78 + ribGlow * 0.55, 0.0, 1.0));
-        vAlpha = twinkle * (0.72 - sc * 0.20 + uCharge * 0.25) * smoothstep(28.0, 3.5, dist);
+
+        // 高定珠宝级微弱钻石光谱火彩（仅顶尖 11% 碎钻随旋转折射极淡香槟金与冰欧泊蓝火彩）
+        if (aSeed > 0.89) {
+          float firePhase = uTime * 2.8 + aSeed * 57.0;
+          float fireFlash = pow(0.5 + 0.5 * sin(firePhase), 5.0);
+          vec3 champagneGold = vec3(1.0, 0.94, 0.82);
+          vec3 iceOpal = vec3(0.86, 0.95, 1.0);
+          vec3 fireTint = mix(champagneGold, iceOpal, 0.5 + 0.5 * cos(firePhase * 0.7));
+          baseC = mix(baseC, fireTint, fireFlash * 0.58);
+        }
+
+        vColor = mix(baseC, vec3(1.0, 0.95, 0.98), clamp(uCharge * 0.78 + ribGlow * 0.55 + crownWave * 0.36, 0.0, 1.0));
+        vAlpha = twinkle * (0.72 - sc * 0.20 + uCharge * 0.25 + crownWave * 0.14) * smoothstep(28.0, 3.5, dist);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -469,6 +487,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uForm: { value: 0 },
       uScatter: { value: 0 },
       uCharge: { value: 0 },
+      uHeartbeat: { value: 0 },
       uOpacity: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -480,6 +499,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
       uniform float uForm;
       uniform float uScatter;
       uniform float uCharge;
+      uniform float uHeartbeat;
       varying float vAlpha;
       void main() {
         vec3 p = mix(aScatterPos * 0.5, position, uForm);
@@ -488,8 +508,8 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
         gl_Position = projectionMatrix * mv;
         float dist = max(-mv.z, 1.0);
         float flash = 0.62 + 0.38 * sin(uTime * (2.0 + aSeed * 3.2) + aSeed * 30.0);
-        gl_PointSize = clamp(aSize * (0.95 + flash * 0.25 + uCharge * 0.3 + uScatter * 0.45) * 235.0 * uPixelRatio / dist, 4.0, 34.0);
-        vAlpha = flash * (1.0 - uScatter * 0.15);
+        gl_PointSize = clamp(aSize * (0.95 + flash * 0.25 + uCharge * 0.3 + uHeartbeat * 0.22 + uScatter * 0.45) * 235.0 * uPixelRatio / dist, 4.0, 34.0);
+        vAlpha = (flash + uHeartbeat * 0.25) * (1.0 - uScatter * 0.15);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -509,6 +529,91 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
   });
   const pearlPoints = new THREE.Points(pearlGeo, pearlMat);
   group.add(pearlPoints);
+
+  // ===== 4.5 高定珠宝级四芒十字钻闪层（58 颗枝尖切面钻石星芒，随树体旋转折射出清脆灵动的十字星闪！） =====
+  const sparkleCount = Math.floor(58 * CONFIG.particleScale);
+  const spkTreePos = new Float32Array(sparkleCount * 3);
+  const spkScatterPos = new Float32Array(sparkleCount * 3);
+  const spkSize = new Float32Array(sparkleCount);
+  const spkSeed = new Float32Array(sparkleCount);
+  for (let i = 0; i < sparkleCount; i++) {
+    const tuft = tufts[(i * 7 + 3) % tufts.length];
+    const r = tuft.len * (0.82 + rand() * 0.18);
+    const a = tuft.azimuth + (rand() - 0.5) * 0.22;
+    spkTreePos[i * 3] = Math.cos(a) * r;
+    spkTreePos[i * 3 + 1] = tuft.y0 - tuft.droop * 0.85;
+    spkTreePos[i * 3 + 2] = Math.sin(a) * r;
+
+    const sa = rand() * Math.PI * 2;
+    const sr = 2.0 + rand() * 5.8;
+    spkScatterPos[i * 3] = Math.cos(sa) * sr;
+    spkScatterPos[i * 3 + 1] = (rand() - 0.45) * 5.2;
+    spkScatterPos[i * 3 + 2] = Math.sin(sa) * sr;
+
+    spkSize[i] = 0.26 + rand() * 0.24;
+    spkSeed[i] = rand();
+  }
+  const sparkleGeo = new THREE.BufferGeometry();
+  sparkleGeo.setAttribute('position', new THREE.BufferAttribute(spkTreePos, 3));
+  sparkleGeo.setAttribute('aScatterPos', new THREE.BufferAttribute(spkScatterPos, 3));
+  sparkleGeo.setAttribute('aSize', new THREE.BufferAttribute(spkSize, 1));
+  sparkleGeo.setAttribute('aSeed', new THREE.BufferAttribute(spkSeed, 1));
+
+  const sparkleMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uMap: { value: sparkleTex },
+      uTime: { value: 0 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uForm: { value: 0 },
+      uScatter: { value: 0 },
+      uHeartbeat: { value: 0 },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aScatterPos;
+      attribute float aSize;
+      attribute float aSeed;
+      uniform float uTime;
+      uniform float uPixelRatio;
+      uniform float uForm;
+      uniform float uScatter;
+      uniform float uHeartbeat;
+      varying float vAlpha;
+      varying float vTint;
+      void main() {
+        vec3 p = mix(aScatterPos * 0.45, position, uForm);
+        p = mix(p, aScatterPos, uScatter);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float dist = max(-mv.z, 1.0);
+        // 间歇清脆闪烁：同一时刻仅部分枝尖折射出十字钻芒，优雅灵动不杂乱
+        float glint = pow(0.5 + 0.5 * sin(uTime * (1.7 + aSeed * 2.4) + aSeed * 37.0), 5.5);
+        float boost = clamp(glint + uHeartbeat * 0.42, 0.0, 1.25);
+        gl_PointSize = clamp(aSize * (0.75 + boost * 0.65) * 240.0 * uPixelRatio / dist, 5.0, 32.0);
+        vAlpha = boost * (1.0 - uScatter * 0.45);
+        vTint = aSeed;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      varying float vAlpha;
+      varying float vTint;
+      void main() {
+        if (vAlpha < 0.02) discard;
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        vec3 warmChampagne = vec3(1.0, 0.95, 0.88);
+        vec3 sakuraWhite = vec3(1.0, 0.90, 0.97);
+        vec3 col = mix(sakuraWhite, warmChampagne, step(0.55, vTint));
+        gl_FragColor = vec4(col * 1.25, tex.a * vAlpha * uOpacity);
+      }
+    `,
+  });
+  const sparklePoints = new THREE.Points(sparkleGeo, sparkleMat);
+  group.add(sparklePoints);
 
   // ===== 5. 碎晶炸开时的半透明 Fresnel + 尖端凝光玫瑰石英大碎晶（彻底告别哑光平板多边形，对齐 audit_10.0 左图透亮晶尖！） =====
   const heroCount = Math.floor(64 * CONFIG.particleScale);
@@ -736,7 +841,15 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
 
   const dummy = new THREE.Object3D();
 
-  function update(t) {
+  function heartbeat(dt) {
+    const period = 1.18;
+    const phase = (dt % period) / period;
+    const beat1 = Math.exp(-Math.pow((phase - 0.12) / 0.06, 2));
+    const beat2 = 0.60 * Math.exp(-Math.pow((phase - 0.28) / 0.072, 2));
+    return beat1 + beat2;
+  }
+
+  function update(t, wishBurst = 0) {
     const visible = t >= 2.1;
     group.visible = visible;
     if (!visible) return;
@@ -747,6 +860,10 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     treeParticles.rotation.y = baseRot;
     icicles.rotation.y = baseRot;
     pearlPoints.rotation.y = baseRot;
+    sparklePoints.rotation.y = baseRot;
+
+    const beatWeight = smoothstep(18.6, 19.2, t);
+    const hb = clamp(beatWeight * heartbeat(Math.max(0, t - 18.6)) * 0.55 + wishBurst * 0.95, 0, 1.35);
 
     const formP = easeInOutCubic(rangeProgress(t, 2.95, 5.05));
     const chargeP = easeInCubic(rangeProgress(t, 7.4, 8.78)) * (1.0 - smoothstep(8.78, 8.87, t));
@@ -769,6 +886,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     tuftGlowPoints.visible = tgOp > 0.005;
     tuftGlowMat.uniforms.uOpacity.value = tgOp;
     tuftGlowMat.uniforms.uCharge.value = chargeP;
+    tuftGlowMat.uniforms.uHeartbeat.value = hb;
 
     // 1. 立体 3D 羽状松枝层（炸裂期保留 36% 深酒红 3D 碎枝蕾丝纹理飞散，1:1 还原 orig_8.9 / orig_11.8 深色立体碎枝质感！）
     const isGathering = gatherRaw > 0.08 && gatherRaw < 0.995;
@@ -778,7 +896,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     const sprigOp = smoothstep(3.1, 4.5, t) * sprigVis;
     sprigs.visible = sprigOp > 0.04;
     sprigMat.opacity = sprigOp * 0.96;
-    sprigMat.emissiveIntensity = (0.60 + chargeP * 1.45) * (1.0 - scatterAmt * 0.45);
+    sprigMat.emissiveIntensity = (0.60 + chargeP * 1.45 + hb * 0.28) * (1.0 - scatterAmt * 0.45);
     if (sprigs.visible) {
       for (let i = 0; i < sprigCount; i++) {
         const d = sprigData[i];
@@ -815,6 +933,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     particleMat.uniforms.uCharge.value = chargeP;
     particleMat.uniforms.uRibbonY.value = ribY;
     particleMat.uniforms.uRibbonBoost.value = ribSweepBoost;
+    particleMat.uniforms.uHeartbeat.value = hb;
     particleMat.uniforms.uOpacity.value = fadeIn * 0.96;
 
     // 3. 珍珠光球
@@ -824,7 +943,17 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     pearlMat.uniforms.uForm.value = formP;
     pearlMat.uniforms.uScatter.value = scatterAmt;
     pearlMat.uniforms.uCharge.value = chargeP;
+    pearlMat.uniforms.uHeartbeat.value = hb;
     pearlMat.uniforms.uOpacity.value = pearlOp * 0.92;
+
+    // 3.5 四芒十字钻闪层
+    const spkOp = smoothstep(3.8, 5.0, t);
+    sparklePoints.visible = spkOp > 0.01;
+    sparkleMat.uniforms.uTime.value = t;
+    sparkleMat.uniforms.uForm.value = formP;
+    sparkleMat.uniforms.uScatter.value = scatterAmt;
+    sparkleMat.uniforms.uHeartbeat.value = hb;
+    sparkleMat.uniforms.uOpacity.value = spkOp * 0.88;
 
     // 4. 顺枝凝霜冰晶枝尖（重组期同步旋风回归）
     const icicleVis = isGathering
@@ -833,7 +962,7 @@ export function createTreeScene(glowTex, flareTex, mistTex, sparkleTex) {
     const icicleOp = smoothstep(3.2, 4.5, t) * icicleVis;
     icicles.visible = icicleOp > 0.01;
     icicleMat.opacity = icicleOp * 0.94;
-    icicleMat.emissiveIntensity = 1.18 + chargeP * 1.4;
+    icicleMat.emissiveIntensity = 1.18 + chargeP * 1.4 + hb * 0.35;
     if (icicles.visible) {
       for (let i = 0; i < icicleCount; i++) {
         const d = icicleData[i];

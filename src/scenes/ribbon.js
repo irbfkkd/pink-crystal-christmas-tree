@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { TREE_METRICS } from './tree.js';
-import { createRNG, easeInOutCubic, rangeProgress, smoothstep } from '../timeline.js';
+import { clamp, createRNG, easeInOutCubic, rangeProgress, smoothstep } from '../timeline.js';
 
 /**
  * 第五幕 V4（1:1 复刻 macro_tree_20.5 左图星河丝带）：
@@ -100,6 +100,8 @@ export function createRibbonScene(glowTex, flareTex) {
       uTime: { value: 0 },
       uProgress: { value: 0 },
       uOpacity: { value: 0 },
+      uPulse: { value: 0 },
+      uBeatPhase: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute float aConeR;
@@ -119,6 +121,8 @@ export function createRibbonScene(glowTex, flareTex) {
       uniform float uTime;
       uniform float uProgress;
       uniform float uOpacity;
+      uniform float uPulse;
+      uniform float uBeatPhase;
       varying vec2 vUv;
       varying float vFrontMask;
 
@@ -134,15 +138,17 @@ export function createRibbonScene(glowTex, flareTex) {
 
         float flow = 0.78 + 0.22 * sin(vUv.x * 26.0 - uTime * 4.5);
         float tipGlow = exp(-pow((uProgress - vUv.x) * 18.0, 2.0));
+        // 心跳与许愿能量流波：自心冠(vUv.x=1)顺着螺旋光带缓缓流淌而下
+        float beatWave = exp(-pow(((1.0 - uBeatPhase) - vUv.x) * 4.2, 2.0)) * uPulse;
         float endTaper = smoothstep(0.0, 0.06, vUv.x);
 
         vec3 colRose = vec3(1.0, 0.62, 0.84);
         vec3 colWhite = vec3(1.0, 0.98, 1.0);
-        vec3 col = mix(colRose, colWhite, clamp(core * 0.88 + tipGlow * 0.5, 0.0, 1.0));
+        vec3 col = mix(colRose, colWhite, clamp(core * 0.88 + tipGlow * 0.5 + beatWave * 0.45, 0.0, 1.0));
 
         float occMask = 0.08 + 0.92 * vFrontMask;
-        float alpha = ((core * 0.52 + silkHalo * 0.30) * flow * endTaper + tipGlow * silkHalo * 0.5) * occMask * uOpacity;
-        gl_FragColor = vec4(col * (1.12 + tipGlow * 0.65), alpha);
+        float alpha = ((core * 0.52 + silkHalo * 0.30) * (flow + beatWave * 0.35) * endTaper + tipGlow * silkHalo * 0.5) * occMask * uOpacity;
+        gl_FragColor = vec4(col * (1.12 + tipGlow * 0.65 + beatWave * 0.35), alpha);
       }
     `,
   });
@@ -195,6 +201,8 @@ export function createRibbonScene(glowTex, flareTex) {
       uTime: { value: 0 },
       uProgress: { value: 0 },
       uOpacity: { value: 0 },
+      uPulse: { value: 0 },
+      uBeatPhase: { value: 0 },
       uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
     },
     vertexShader: /* glsl */ `
@@ -205,6 +213,8 @@ export function createRibbonScene(glowTex, flareTex) {
 
       uniform float uTime;
       uniform float uProgress;
+      uniform float uPulse;
+      uniform float uBeatPhase;
       uniform float uPixelRatio;
 
       varying float vAlpha;
@@ -224,9 +234,10 @@ export function createRibbonScene(glowTex, flareTex) {
 
         float twinkle = 0.50 + 0.50 * pow(0.5 + 0.5 * sin(uTime * 4.0 + aPhase), 1.5);
         float tipBoost = exp(-pow((uProgress - aU) * 16.0, 2.0));
-        vHot = tipBoost;
-        gl_PointSize = clamp(aSize * (1.0 + tipBoost * 0.75) * 230.0 * uPixelRatio / max(-mv.z, 1.0), 1.5, 22.0);
-        vAlpha = visible * twinkle * (0.06 + 0.94 * occ);
+        float beatWave = exp(-pow(((1.0 - uBeatPhase) - aU) * 4.2, 2.0)) * uPulse;
+        vHot = clamp(tipBoost + beatWave * 0.65, 0.0, 1.2);
+        gl_PointSize = clamp(aSize * (1.0 + tipBoost * 0.75 + beatWave * 0.30) * 230.0 * uPixelRatio / max(-mv.z, 1.0), 1.5, 22.5);
+        vAlpha = visible * (twinkle + beatWave * 0.25) * (0.06 + 0.94 * occ);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -260,7 +271,7 @@ export function createRibbonScene(glowTex, flareTex) {
   headSprite.scale.set(1.35, 1.35, 1);
   group.add(headSprite);
 
-  function update(t) {
+  function update(t, wishBurst = 0) {
     const active = t >= 14.65;
     group.visible = active;
     if (!active) return;
@@ -269,15 +280,22 @@ export function createRibbonScene(glowTex, flareTex) {
     const prog = easeInOutCubic(rangeProgress(t, 14.78, 16.32));
     const fadeIn = smoothstep(14.70, 14.95, t);
 
+    const beatPhase = ((Math.max(0, t - 18.6)) % 1.18) / 1.18;
+    const pulse = smoothstep(18.6, 19.2, t) * 0.42 + clamp(wishBurst, 0, 1) * 0.95;
+
     group.rotation.y = Math.sin((t - 14.7) * 0.35) * 0.05;
 
     silkMat.uniforms.uTime.value = t;
     silkMat.uniforms.uProgress.value = prog;
     silkMat.uniforms.uOpacity.value = fadeIn * 0.92;
+    silkMat.uniforms.uPulse.value = pulse;
+    silkMat.uniforms.uBeatPhase.value = beatPhase;
 
     dustMat.uniforms.uTime.value = t;
     dustMat.uniforms.uProgress.value = prog;
     dustMat.uniforms.uOpacity.value = fadeIn * 0.95;
+    dustMat.uniforms.uPulse.value = pulse;
+    dustMat.uniforms.uBeatPhase.value = beatPhase;
 
     const headOp = smoothstep(14.75, 14.95, t) * (1.0 - smoothstep(16.18, 16.55, t));
     headSprite.visible = headOp > 0.01;

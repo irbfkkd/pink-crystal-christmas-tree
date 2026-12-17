@@ -39,10 +39,41 @@
     <h1 class="wish-title" id="wish-title"></h1>
     <div class="wish-body" id="wish-body"></div>
     <p class="wish-en" id="wish-en"></p>
+    <p class="wish-hint" id="wish-hint">✦ 轻触夜空 · 留一个愿望给自己</p>
   </section>
 
-  <!-- 重播按钮（结束后右下角淡入，悬停可见） -->
-  <button id="replay-btn" type="button" title="重新播放">↻ Replay</button>
+  <!-- 右下角极简操作胶囊（结束后悄然淡入） -->
+  <div class="action-bar" id="action-bar">
+    <button id="customize-btn" class="action-btn" type="button" title="定制专属祝福链接">✦ 定制祝福</button>
+    <button id="replay-btn" class="action-btn" type="button" title="重新播放">↻ Replay</button>
+  </div>
+
+  <!-- 玫瑰冰晶毛玻璃定制祝福弹窗 -->
+  <div class="wish-modal" id="wish-modal" aria-hidden="true">
+    <div class="wish-modal-card" role="dialog" aria-labelledby="modal-heading">
+      <div class="wish-modal-header">
+        <span class="wish-modal-title" id="modal-heading">✦ 定制专属粉晶圣诞树祝福</span>
+        <button class="wish-modal-close" id="modal-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <label class="wish-field">
+        <span>主标题（英文艺术花体）</span>
+        <input id="custom-title" type="text" maxlength="36" placeholder="Merry Christmas" />
+      </label>
+      <label class="wish-field">
+        <span>祝福诗句（每行一句，建议 2~4 行）</span>
+        <textarea id="custom-lines" rows="3" maxlength="120" placeholder="愿你牵挂的人，这个冬天都好。&#10;替他们许愿的时候，&#10;记得给自己也留一个。"></textarea>
+      </label>
+      <label class="wish-field">
+        <span>底部英文寄语</span>
+        <input id="custom-en" type="text" maxlength="68" placeholder="May this winter be kind to you, too." />
+      </label>
+      <div class="wish-modal-actions">
+        <button id="custom-preview-btn" class="modal-btn is-ghost" type="button">立即预览</button>
+        <button id="custom-copy-btn" class="modal-btn is-primary" type="button">复制专属分享链接</button>
+      </div>
+      <p class="wish-modal-status" id="custom-status"></p>
+    </div>
+  </div>
 
   <script type="module" src="./src/main.js"></script>
 </body>

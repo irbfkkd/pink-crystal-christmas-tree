@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { TREE_METRICS } from './tree.js';
-import { createRNG, easeOutCubic, rangeProgress, smoothstep } from '../timeline.js';
+import { clamp, createRNG, easeOutCubic, rangeProgress, smoothstep } from '../timeline.js';
 
 /**
  * 第六幕 V5（1:1 对齐 v4_macro_comparison 左图单层柔绒星尘心冠）：
@@ -199,6 +199,61 @@ export function createHeartScene(glowTex, flareTex) {
   igniteFlare.scale.set(2.2, 1.6, 1);
   group.add(igniteFlare);
 
+  // 4. 心冠轻盈逸散的微光爱意星火（18.2s 后随每次心跳自心瓣向星空温柔浮升消散）
+  const sparkCount = Math.floor(42 * CONFIG.particleScale);
+  const sparkSeed = [];
+  const sparkPos = new Float32Array(sparkCount * 3);
+  const sparkSize = new Float32Array(sparkCount);
+  for (let i = 0; i < sparkCount; i++) {
+    const pt = sampleHeart(rand());
+    sparkSeed.push({
+      bx: pt.x * (0.7 + rand() * 0.45),
+      by: pt.y * 0.85,
+      bz: (rand() - 0.5) * 0.10,
+      speed: 0.28 + rand() * 0.36,
+      offset: rand(),
+      sway: rand() * Math.PI * 2,
+    });
+    sparkSize[i] = 0.042 + rand() * 0.068;
+  }
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute('aSize', new THREE.BufferAttribute(sparkSize, 1));
+  const sparkMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uOpacity: { value: 0 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSize;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * 215.0 * uPixelRatio / max(-mv.z, 1.0), 1.5, 13.0);
+        vAlpha = smoothstep(-0.15, 0.12, position.y) * smoothstep(1.05, 0.32, position.y);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        vec2 c = (gl_PointCoord - 0.5) * 2.0;
+        float r2 = dot(c, c);
+        if (r2 > 1.0) discard;
+        float core = exp(-r2 * 6.5);
+        vec3 col = mix(vec3(1.0, 0.72, 0.90), vec3(1.0, 0.97, 0.92), core);
+        gl_FragColor = vec4(col * 1.3, core * vAlpha * uOpacity);
+      }
+    `,
+  });
+  const crownSparks = new THREE.Points(sparkGeo, sparkMat);
+  group.add(crownSparks);
+
   const BEAT_PERIOD = 1.18;
   function heartbeat(dt) {
     const phase = (dt % BEAT_PERIOD) / BEAT_PERIOD;
@@ -207,7 +262,7 @@ export function createHeartScene(glowTex, flareTex) {
     return beat1 + beat2;
   }
 
-  function update(t) {
+  function update(t, wishBurst = 0) {
     const active = t >= 15.80;
     group.visible = active;
     if (!active) return;
@@ -217,7 +272,8 @@ export function createHeartScene(glowTex, flareTex) {
     const condenseProg = easeOutCubic(rangeProgress(t, 16.15, 16.95));
     const drawProg = easeOutCubic(rangeProgress(t, 16.20, 16.95));
     const beatWeight = smoothstep(18.6, 19.2, t);
-    const p = beatWeight * heartbeat(Math.max(0, t - 18.6));
+    const wb = clamp(wishBurst, 0, 1);
+    const p = beatWeight * heartbeat(Math.max(0, t - 18.6)) + wb * 0.85;
 
     const s = (0.86 + 0.14 * condenseProg) * (1.0 + p * 0.09);
     group.scale.setScalar(s);
@@ -235,9 +291,27 @@ export function createHeartScene(glowTex, flareTex) {
     centerGlowMat.opacity = drawProg * (0.42 + p * 0.28);
     centerGlow.scale.set(1.35 + p * 0.36, 1.25 + p * 0.34, 1);
 
-    const flash = smoothstep(16.08, 16.28, t) * (1.0 - smoothstep(16.32, 16.95, t));
+    const flash = Math.max(
+      smoothstep(16.08, 16.28, t) * (1.0 - smoothstep(16.32, 16.95, t)) * 0.82,
+      wb * 0.68
+    );
     igniteFlare.visible = flash > 0.01;
-    igniteFlareMat.opacity = flash * 0.82;
+    igniteFlareMat.opacity = flash;
+
+    const spkOp = smoothstep(18.2, 19.4, t) * (0.68 + wb * 0.32);
+    crownSparks.visible = spkOp > 0.01;
+    sparkMat.uniforms.uOpacity.value = spkOp;
+    if (crownSparks.visible) {
+      const arr = sparkGeo.attributes.position.array;
+      for (let i = 0; i < sparkCount; i++) {
+        const sd = sparkSeed[i];
+        const life = (sd.offset + t * sd.speed) % 1.0;
+        arr[i * 3] = sd.bx * (1.0 - life * 0.28) + Math.sin(t * 2.0 + sd.sway) * 0.035;
+        arr[i * 3 + 1] = sd.by + life * 0.88;
+        arr[i * 3 + 2] = sd.bz;
+      }
+      sparkGeo.attributes.position.needsUpdate = true;
+    }
   }
 
   return { group, update };

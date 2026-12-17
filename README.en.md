@@ -2,9 +2,15 @@
 
 [简体中文](./README.md)
 
-A 100% procedural 3D Pink Crystal Christmas Tree animation built with Three.js, custom GLSL shaders, and UnrealBloom post-processing. **Zero image assets, zero video assets, zero build step** — fork and enable GitHub Pages to get your own live shareable card in seconds.
+A 100% procedural 3D Pink Crystal Christmas Tree collector's edition built with Three.js, custom GLSL shaders, and UnrealBloom post-processing. **Zero image, video, or audio assets, zero build step** — featuring an Obsidian Frozen Mirror Lake, Haute-Joaillerie diamond dispersion & 4-ray starbursts, Wishing Shooting Stars, interactive 3D fingertip stardust & click-to-release Wish Stars, plus a built-in one-click Custom Greeting Link Generator.
 
 ![Preview](./docs/preview.png)
+
+## Signature Interactive Features
+
+- **Release Your Own Wish Star**: Echoing *"When making wishes for them, remember to save one for yourself"* — tap anywhere in the night sky during the finale to launch a rose-crystal Wish Star with a silk comet tail into the pulsing Heart Crown, triggering a 4-way symphony: **Heart Crown starburst flare → Galaxy Ribbon & Tree champagne resonance wave → Concentric crystal frost rings on the Obsidian Mirror Lake → A Wishing Shooting Star across the Aurora Sky**.
+- **3D Fingertip Fairy Stardust**: Glide your cursor or finger to scatter shimmering 3D rose-champagne stardust in space.
+- **One-Click Custom Wish Link UI**: Click **`✦ 定制祝福`** in the bottom-right corner after the finale to customize the title, poem lines, and subtitle and copy a personalized shareable link in one click.
 
 ## Storyboard
 

@@ -15,13 +15,16 @@ import {
   createStarFlareTexture,
 } from './utils/textures.js';
 import { createSkyScene } from './scenes/sky.js';
+import { createIceLakeScene } from './scenes/iceLake.js';
 import { createPortalScene } from './scenes/portal.js';
 import { createVortexAndGiftScene } from './scenes/vortex.js';
 import { createTreeScene } from './scenes/tree.js';
 import { createRibbonScene } from './scenes/ribbon.js';
 import { createHeartScene } from './scenes/heart.js';
+import { createWishInteraction } from './scenes/wishInteraction.js';
 import { createCodePanel } from './ui/codePanel.js';
 import { createWishText } from './ui/wishText.js';
+import { createWishCustomizer } from './ui/wishCustomizer.js';
 
 // ===== 渲染器与场景初始化 =====
 const canvas = document.getElementById('scene');
@@ -120,18 +123,46 @@ const sparkleTex = createSparkleTexture(128);
 const flareTex = createStarFlareTexture(256);
 
 const sky = createSkyScene(glowTex, petalTex);
+const iceLake = createIceLakeScene();
 const portal = createPortalScene(flareTex, glowTex);
 const vortex = createVortexAndGiftScene(glowTex, flareTex);
 const tree = createTreeScene(glowTex, flareTex, mistTex, sparkleTex);
 const ribbon = createRibbonScene(glowTex, flareTex);
 const heart = createHeartScene(glowTex, flareTex);
 
-scene.add(sky.group, portal.group, vortex.group, tree.group, ribbon.group, heart.group);
+const wishHint = document.getElementById('wish-hint');
+const actionBar = document.getElementById('action-bar');
+const replayBtn = document.getElementById('replay-btn');
+
+const wishInteraction = createWishInteraction(
+  camera,
+  canvas,
+  glowTex,
+  flareTex,
+  sparkleTex,
+  () => {
+    if (wishHint) {
+      wishHint.textContent = '✦ 愿望已落入星河 · 愿你岁岁常欢愉';
+      wishHint.classList.add('is-fulfilled');
+    }
+  }
+);
+
+scene.add(
+  sky.group,
+  iceLake.group,
+  portal.group,
+  vortex.group,
+  tree.group,
+  ribbon.group,
+  heart.group,
+  wishInteraction.group
+);
 
 // UI 层与收尾微视差交互（仅在 20.5s 定格后平滑响应鼠标/触控，不影响前 20.5s 电影级运镜与 ?t= 截图）
 const codePanel = createCodePanel();
 const wishText = createWishText();
-const replayBtn = document.getElementById('replay-btn');
+createWishCustomizer();
 
 const pointerTarget = { x: 0, y: 0 };
 const pointerSmooth = { x: 0, y: 0 };
@@ -179,29 +210,38 @@ function updateCamera(t) {
 
 // ===== 主循环 =====
 let startMs = performance.now();
+let prevMs = startMs;
 
-function renderAt(t) {
+function renderAt(t, dt = 0) {
   updateCamera(t);
-  sky.update(t);
+  const { wishBurst, extraMeteorProg } = wishInteraction.step(dt, t);
+
+  sky.update(t, extraMeteorProg);
+  iceLake.update(t, wishBurst);
   portal.update(t);
   vortex.update(t);
-  tree.update(t);
-  ribbon.update(t);
-  heart.update(t);
+  tree.update(t, wishBurst);
+  ribbon.update(t, wishBurst);
+  heart.update(t, wishBurst);
   codePanel.update(t);
   wishText.update(t);
 
   composer.render();
 
-  if (t >= CONFIG.duration && !CONFIG.loop && CONFIG.fixedTime === null) {
-    replayBtn.classList.add('is-visible');
-  } else {
-    replayBtn.classList.remove('is-visible');
+  const showEndUi = t >= CONFIG.duration && !CONFIG.loop && CONFIG.fixedTime === null;
+  if (actionBar) {
+    actionBar.classList.toggle('is-visible', showEndUi);
+  }
+  if (wishHint) {
+    wishHint.classList.toggle('is-visible', showEndUi);
   }
 }
 
 function animate(now) {
   requestAnimationFrame(animate);
+
+  const dt = Math.min((now - prevMs) / 1000, 0.08);
+  prevMs = now;
 
   let t;
   if (CONFIG.fixedTime !== null) {
@@ -213,18 +253,37 @@ function animate(now) {
       t = 0;
     }
   }
-  renderAt(t);
+  renderAt(t, CONFIG.fixedTime !== null ? 0 : dt);
 }
 
 window.__NOEL_RENDER_AT__ = (t) => {
   CONFIG.fixedTime = t;
-  renderAt(t);
+  renderAt(t, 0);
+};
+
+window.__NOEL_SIMULATE_WISH__ = (x = 2.6, y = -0.7, z = 1.15, totalSec = 0.55) => {
+  const baseT = CONFIG.fixedTime ?? 21.8;
+  const savedFixed = CONFIG.fixedTime;
+  CONFIG.fixedTime = null;
+  updateCamera(baseT);
+  wishInteraction.launchWishFromWorld(new THREE.Vector3(x, y, z));
+  const steps = Math.max(1, Math.round(totalSec * 60));
+  const stepDt = totalSec / steps;
+  for (let i = 1; i <= steps; i++) {
+    renderAt(baseT + i * stepDt, stepDt);
+  }
+  CONFIG.fixedTime = savedFixed;
 };
 
 replayBtn.addEventListener('click', () => {
   CONFIG.fixedTime = null;
   startMs = performance.now();
-  replayBtn.classList.remove('is-visible');
+  prevMs = startMs;
+  if (actionBar) actionBar.classList.remove('is-visible');
+  if (wishHint) {
+    wishHint.classList.remove('is-visible', 'is-fulfilled');
+    wishHint.textContent = '✦ 轻触夜空 · 留一个愿望给自己';
+  }
 });
 
 window.addEventListener('resize', () => {
